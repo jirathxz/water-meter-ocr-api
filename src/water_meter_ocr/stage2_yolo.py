@@ -1,3 +1,4 @@
+import threading
 from typing import List, Optional, Tuple
 from PIL import Image
 
@@ -16,6 +17,7 @@ class Stage2DigitDetector:
         self.use_dummy = use_dummy
         self._dummy_detections: Optional[List[DigitDetection]] = None
         self._model = None
+        self._lock = threading.Lock()
 
         if not self.use_dummy:
             self._load_yolo_model()
@@ -36,39 +38,35 @@ class Stage2DigitDetector:
     def resolve_rolling_digits(self, detections: List[DigitDetection]) -> List[DigitDetection]:
         """Resolve mechanical rolling half-digits (transitions between two numbers).
 
-        Per literature (Liao et al., 2019; Martinelli et al., 2023), when two bounding
-        boxes share nearly the same horizontal column (slot), filter out duplicate
-        transitions by choosing the dominant/higher confidence bounding box.
+        Per literature (Liao et al., 2019; Martinelli et al., 2023), cluster bounding
+        boxes by reel column slot using horizontal intersection-over-minimum-width (IoM).
+        When multiple candidate boxes collide on the same slot, select the dominant box.
         """
         if len(detections) <= 1:
             return detections
 
-        # Sort by x1 coordinate
+        slots: List[List[DigitDetection]] = []
         sorted_dets = sorted(detections, key=lambda d: d.bbox[0])
-        resolved: List[DigitDetection] = []
 
-        i = 0
-        while i < len(sorted_dets):
-            current = sorted_dets[i]
-            if i + 1 < len(sorted_dets):
-                next_det = sorted_dets[i + 1]
-                # Check horizontal overlap ratio
-                curr_w = current.bbox[2] - current.bbox[0]
-                overlap_x = max(0, min(current.bbox[2], next_det.bbox[2]) - max(current.bbox[0], next_det.bbox[0]))
-                overlap_ratio = overlap_x / max(curr_w, 1)
+        for det in sorted_dets:
+            placed = False
+            w_det = det.bbox[2] - det.bbox[0]
+            for slot in slots:
+                ref = slot[-1]
+                w_ref = ref.bbox[2] - ref.bbox[0]
+                min_w = max(min(w_det, w_ref), 1)
+                overlap_x = max(0, min(det.bbox[2], ref.bbox[2]) - max(det.bbox[0], ref.bbox[0]))
+                if (overlap_x / min_w) > 0.40:
+                    slot.append(det)
+                    placed = True
+                    break
+            if not placed:
+                slots.append([det])
 
-                if overlap_ratio > 0.50:
-                    # Same reel slot collision!
-                    # Pick box with higher confidence or clearer entry
-                    chosen = current if current.confidence >= next_det.confidence else next_det
-                    resolved.append(chosen)
-                    i += 2
-                    continue
+        # Pick the most confident detection for each slot
+        resolved = [max(slot, key=lambda d: d.confidence) for slot in slots]
+        return sorted(resolved, key=lambda d: d.bbox[0])
 
-            resolved.append(current)
-            i += 1
-
-        return resolved
 
     def assemble_reading(self, detections: List[DigitDetection]) -> Tuple[str, float]:
         """Sort digits horizontally from left to right, handle decimal dials (red dials),
@@ -127,13 +125,15 @@ class Stage2DigitDetector:
 
         # Real YOLO26 inference
         try:
-            results = self._model(
-                roi_image,
-                conf=self.settings.digit_confidence_threshold,
-                iou=self.settings.iou_threshold,
-                verbose=False,
-            )
+            with self._lock:
+                results = self._model(
+                    roi_image,
+                    conf=self.settings.digit_confidence_threshold,
+                    iou=self.settings.iou_threshold,
+                    verbose=False,
+                )
             detections: List[DigitDetection] = []
+
             for r in results:
                 boxes = r.boxes
                 for box in boxes:

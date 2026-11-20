@@ -28,6 +28,7 @@ class Stage1Filter:
             from transformers import AutoModel, AutoProcessor
             self._processor = AutoProcessor.from_pretrained(self.settings.siglip_model_id)
             self._model = AutoModel.from_pretrained(self.settings.siglip_model_id)
+            self._model.eval()
         except Exception:
             # Fall back to lightweight heuristic mode if weights/internet not present
             self.use_dummy = True
@@ -37,10 +38,19 @@ class Stage1Filter:
         self._dummy_probability = max(0.0, min(1.0, prob))
 
     def _calculate_image_variance(self, image: Image.Image) -> float:
-        """Calculate grayscale variance to check for blank, flat, or severely blurred images."""
+        """Calculate grayscale contrast variance."""
         gray = image.convert("L")
         arr = np.asarray(gray, dtype=np.float32)
         return float(np.var(arr))
+
+    def _calculate_laplacian_variance(self, image: Image.Image) -> float:
+        """Calculate Laplacian edge variance to detect severely blurred unreadable images."""
+        from PIL import ImageFilter
+        # 3x3 discrete Laplacian kernel
+        lap = image.convert("L").filter(ImageFilter.Kernel((3, 3), [0, 1, 0, 1, -4, 1, 0, 1, 0], scale=1))
+        arr = np.asarray(lap, dtype=np.float32)
+        return float(np.var(arr))
+
 
     def _estimate_roi_bbox(self, width: int, height: int) -> list[int]:
         """Estimate the mechanical counter region box [x1, y1, x2, y2].
@@ -65,13 +75,14 @@ class Stage1Filter:
             )
 
         variance = self._calculate_image_variance(image)
-        # Flat image or pure blank image
-        if variance < 10.0:
+        lap_var = self._calculate_laplacian_variance(image)
+        # Flat image or severe blur with near-zero edge response
+        if variance < 10.0 or lap_var < 0.5:
             return Stage1Result(
                 is_valid_meter=False,
                 meter_probability=0.01,
                 roi_bbox=None,
-                message="Invalid or blank image detected (insufficient visual contrast)",
+                message="Invalid, blank, or severely blurred image detected (insufficient edge/contrast)",
             )
 
         if self.use_dummy:
@@ -120,10 +131,11 @@ class Stage1Filter:
                 message="SigLIP 2 verified water meter" if is_valid else "Image is not a readable water meter",
             )
         except Exception as e:
-            # Fallback heuristic
+            # Fail closed on unexpected inference error
             return Stage1Result(
-                is_valid_meter=True,
-                meter_probability=0.75,
-                roi_bbox=self._estimate_roi_bbox(width, height),
-                message=f"Fallback heuristic applied: {str(e)}",
+                is_valid_meter=False,
+                meter_probability=0.0,
+                roi_bbox=None,
+                message=f"Stage 1 inference error: {str(e)}",
             )
+

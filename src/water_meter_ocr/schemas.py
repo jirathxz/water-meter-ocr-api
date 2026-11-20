@@ -50,4 +50,6 @@ class OCRResponse(BaseModel):
 
     success: bool = Field(..., description="Whether OCR inference completed successfully")
     data: Optional[MeterReadingResult] = Field(default=None, description="Result payload if successful")
-    error: Optional[str] = Field(default=None, description="Error code or message if unsuccessful")
+    error: Optional[str] = Field(default=None, description="Detailed error message if unsuccessful")
+    error_code: Optional[str] = Field(default=None, description="Machine-readable error code if unsuccessful")
+

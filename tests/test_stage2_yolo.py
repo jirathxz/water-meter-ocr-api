@@ -34,6 +34,21 @@ def test_rolling_half_digit_suppression():
     assert numeric_val == 4.0
 
 
+def test_rolling_multi_box_and_asymmetric_suppression():
+    detector = Stage2DigitDetector(use_dummy=True)
+    # 3 detections on the same reel slot:
+    # 3 (conf=0.7), 4 (conf=0.9), 5 (conf=0.6)
+    rolling_detections = [
+        DigitDetection(digit="3", confidence=0.70, bbox=[30, 0, 45, 20], is_decimal=False, is_half_digit=True),
+        DigitDetection(digit="4", confidence=0.90, bbox=[31, 10, 46, 30], is_decimal=False, is_half_digit=True),
+        DigitDetection(digit="5", confidence=0.60, bbox=[32, 20, 47, 40], is_decimal=False, is_half_digit=True),
+    ]
+    filtered = detector.resolve_rolling_digits(rolling_detections)
+    assert len(filtered) == 1
+    assert filtered[0].digit == "4"
+
+
+
 def test_detect_digits_mock_mode():
     detector = Stage2DigitDetector(use_dummy=True)
     dummy_img = Image.fromarray(np.zeros((60, 200, 3), dtype=np.uint8))

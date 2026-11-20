@@ -40,3 +40,19 @@ def test_pipeline_rejects_blank_image():
     response = pipeline.process_image_bytes(buf.getvalue())
     assert not response.success
     assert response.data is None
+
+
+def test_pipeline_zero_digits_detected_returns_error():
+    pipeline = WaterMeterPipeline(use_dummy=True)
+    # Configure stage 2 to find 0 digits
+    pipeline.stage2.set_dummy_detections([])
+    
+    arr = np.zeros((300, 300, 3), dtype=np.uint8)
+    arr[100:160, 50:250] = 200
+    img = Image.fromarray(arr)
+    
+    response = pipeline.process_image(img)
+    assert not response.success
+    assert response.data is None
+    assert "No digits detected" in response.error
+

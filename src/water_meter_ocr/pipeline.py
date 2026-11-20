@@ -47,6 +47,7 @@ class WaterMeterPipeline:
                 success=False,
                 data=None,
                 error=f"Stage 1 Verification Failed: {s1_result.message} (score: {s1_result.meter_probability:.2f})",
+                error_code="STAGE1_VERIFICATION_FAILED",
             )
 
         # Crop ROI
@@ -63,6 +64,15 @@ class WaterMeterPipeline:
 
         # Stage 2: YOLO26 Digit Detection
         digits = self.stage2.detect_digits(roi_image)
+        if not digits:
+            latency_ms = (time.perf_counter() - start_time) * 1000.0
+            return OCRResponse(
+                success=False,
+                data=None,
+                error="No digits detected on meter counter (unreadable, occluded, or missing display)",
+                error_code="NO_DIGITS_DETECTED",
+            )
+
         raw_reading, numeric_val = self.stage2.assemble_reading(digits)
 
         # Average confidence
@@ -80,12 +90,17 @@ class WaterMeterPipeline:
             latency_ms=round(latency_ms, 2),
         )
 
-        return OCRResponse(success=True, data=result, error=None)
+        return OCRResponse(success=True, data=result, error=None, error_code=None)
 
     def process_image_bytes(self, image_bytes: bytes) -> OCRResponse:
         """Convenience method to process raw image bytes directly."""
         if not image_bytes:
-            return OCRResponse(success=False, data=None, error="Empty image payload received")
+            return OCRResponse(
+                success=False,
+                data=None,
+                error="Empty image payload received",
+                error_code="EMPTY_PAYLOAD",
+            )
 
         image = self._decode_image_bytes(image_bytes)
         if image is None:
@@ -93,6 +108,7 @@ class WaterMeterPipeline:
                 success=False,
                 data=None,
                 error="Invalid or corrupted image format. Supported formats: JPEG, PNG, WebP.",
+                error_code="INVALID_IMAGE_FORMAT",
             )
 
         return self.process_image(image)
