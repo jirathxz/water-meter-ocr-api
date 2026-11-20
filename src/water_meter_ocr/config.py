@@ -1,3 +1,4 @@
+import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,11 +13,16 @@ class Settings(BaseSettings):
     min_meter_probability: float = 0.50
 
     # Stage 2: YOLO26 digit detection settings
-    yolo_model_path: str = "models/yolo26_water_meter_digits.pt"
-    digit_confidence_threshold: float = 0.45
+    yolo_model_path: str = (
+        "weights/Digit-Analog.pt"
+        if os.path.exists("weights/Digit-Analog.pt")
+        else "models/yolo26_water_meter_digits.pt"
+    )
+    digit_confidence_threshold: float = 0.40
     iou_threshold: float = 0.50
 
     # API configuration
     max_upload_size_mb: int = 15
     host: str = "0.0.0.0"
     port: int = 8000
+

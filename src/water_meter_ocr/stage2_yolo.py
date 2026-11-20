@@ -132,7 +132,9 @@ class Stage2DigitDetector:
                     iou=self.settings.iou_threshold,
                     verbose=False,
                 )
-            detections: List[DigitDetection] = []
+
+            raw_digits: List[Tuple[str, float, List[int], bool]] = []
+            red_boxes: List[List[int]] = []
 
             for r in results:
                 boxes = r.boxes
@@ -140,22 +142,49 @@ class Stage2DigitDetector:
                     cls_id = int(box.cls[0].item())
                     conf = float(box.conf[0].item())
                     xyxy = [int(v) for v in box.xyxy[0].tolist()]
-                    cls_name = r.names.get(cls_id, str(cls_id))
+                    cls_name = r.names.get(cls_id, str(cls_id)).strip()
+                    cls_lower = cls_name.lower()
 
-                    is_dec = "red" in cls_name.lower() or "dec" in cls_name.lower()
-                    is_half = "half" in cls_name.lower()
-                    # Strip non-digit labels if needed
-                    digit_char = "".join(filter(str.isdigit, cls_name)) or "0"
+                    # Check for 'red' dial indicator region
+                    if cls_lower == "red":
+                        red_boxes.append(xyxy)
+                        continue
 
-                    detections.append(
-                        DigitDetection(
-                            digit=digit_char,
-                            confidence=conf,
-                            bbox=xyxy,
-                            is_decimal=is_dec,
-                            is_half_digit=is_half,
-                        )
+                    # Ignore non-digit background/ROI classes
+                    if cls_lower in {"reading digit", "black", "white"}:
+                        continue
+
+                    # Filter and extract digit character (0-9)
+                    digit_char = "".join(filter(str.isdigit, cls_name))
+                    if not digit_char:
+                        continue
+
+                    is_half = "half" in cls_lower
+                    raw_digits.append((digit_char, conf, xyxy, is_half))
+
+            # Assemble final detections with spatial red/decimal check
+            detections: List[DigitDetection] = []
+            for digit_char, conf, xyxy, is_half in raw_digits:
+                # Check if this digit lies inside or intersects any red dial box
+                is_dec = False
+                w_digit = max(xyxy[2] - xyxy[0], 1)
+                for rx1, ry1, rx2, ry2 in red_boxes:
+                    overlap_x = max(0, min(xyxy[2], rx2) - max(xyxy[0], rx1))
+                    if (overlap_x / w_digit) > 0.40:
+                        is_dec = True
+                        break
+
+                detections.append(
+                    DigitDetection(
+                        digit=digit_char,
+                        confidence=conf,
+                        bbox=xyxy,
+                        is_decimal=is_dec,
+                        is_half_digit=is_half,
                     )
+                )
+
             return self.resolve_rolling_digits(detections)
         except Exception:
             return []
+
