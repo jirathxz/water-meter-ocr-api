@@ -1,0 +1,98 @@
+import io
+import time
+from typing import Optional
+from PIL import Image, ImageOps
+
+from water_meter_ocr.config import Settings
+from water_meter_ocr.schemas import MeterReadingResult, OCRResponse
+from water_meter_ocr.stage1_filter import Stage1Filter
+from water_meter_ocr.stage2_yolo import Stage2DigitDetector
+
+
+class WaterMeterPipeline:
+    """Unified two-stage pipeline for automated water meter reading:
+
+    Stage 1: SigLIP 2 visual verification and ROI counter localization
+    Stage 2: YOLO26 digit detection, rolling half-digit resolution, and reading extraction
+    """
+
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        use_dummy: bool = False,
+    ):
+        self.settings = settings or Settings()
+        self.use_dummy = use_dummy
+        self.stage1 = Stage1Filter(settings=self.settings, use_dummy=self.use_dummy)
+        self.stage2 = Stage2DigitDetector(settings=self.settings, use_dummy=self.use_dummy)
+
+    def _decode_image_bytes(self, image_bytes: bytes) -> Optional[Image.Image]:
+        """Safely decode and auto-orient image from raw byte buffer."""
+        try:
+            image = Image.open(io.BytesIO(image_bytes))
+            # Handle EXIF orientation if present
+            image = ImageOps.exif_transpose(image)
+            return image.convert("RGB")
+        except Exception:
+            return None
+
+    def process_image(self, image: Image.Image) -> OCRResponse:
+        """Run the end-to-end two-stage OCR pipeline on a PIL Image."""
+        start_time = time.perf_counter()
+
+        # Stage 1: Verification & ROI
+        s1_result = self.stage1.verify_and_locate(image)
+        if not s1_result.is_valid_meter:
+            return OCRResponse(
+                success=False,
+                data=None,
+                error=f"Stage 1 Verification Failed: {s1_result.message} (score: {s1_result.meter_probability:.2f})",
+            )
+
+        # Crop ROI
+        roi_bbox = s1_result.roi_bbox
+        if roi_bbox:
+            x1, y1, x2, y2 = roi_bbox
+            # Bound check
+            w, h = image.size
+            x1, y1 = max(0, x1), max(0, y1)
+            x2, y2 = min(w, x2), min(h, y2)
+            roi_image = image.crop((x1, y1, x2, y2))
+        else:
+            roi_image = image
+
+        # Stage 2: YOLO26 Digit Detection
+        digits = self.stage2.detect_digits(roi_image)
+        raw_reading, numeric_val = self.stage2.assemble_reading(digits)
+
+        # Average confidence
+        avg_conf = (
+            sum(d.confidence for d in digits) / len(digits) if digits else s1_result.meter_probability
+        )
+
+        latency_ms = (time.perf_counter() - start_time) * 1000.0
+
+        result = MeterReadingResult(
+            raw_reading=raw_reading,
+            numeric_value=numeric_val,
+            confidence=round(avg_conf, 4),
+            digits=digits,
+            latency_ms=round(latency_ms, 2),
+        )
+
+        return OCRResponse(success=True, data=result, error=None)
+
+    def process_image_bytes(self, image_bytes: bytes) -> OCRResponse:
+        """Convenience method to process raw image bytes directly."""
+        if not image_bytes:
+            return OCRResponse(success=False, data=None, error="Empty image payload received")
+
+        image = self._decode_image_bytes(image_bytes)
+        if image is None:
+            return OCRResponse(
+                success=False,
+                data=None,
+                error="Invalid or corrupted image format. Supported formats: JPEG, PNG, WebP.",
+            )
+
+        return self.process_image(image)
