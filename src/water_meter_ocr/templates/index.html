@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Water Meter OCR — API Test Bench</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-page: #f8fafc;
+      --bg-card: #ffffff;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --border-color: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #ef4444;
+      --success: #10b981;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Prompt', 'Inter', -apple-system, sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      line-height: 1.5;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border-color);
+      margin-bottom: 24px;
+    }
+
+    .header-title h1 {
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .header-title p {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .badge-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      background-color: #f1f5f9;
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--success);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+
+    @media (max-width: 900px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 20px;
+    }
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed var(--border-color);
+      border-radius: 6px;
+      padding: 32px 16px;
+      text-align: center;
+      cursor: pointer;
+      background-color: #fafafa;
+      transition: border-color 0.15s ease;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--primary);
+      background-color: #f0f7ff;
+    }
+
+    .dropzone input[type="file"] {
+      display: none;
+    }
+
+    .dropzone p {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-top: 8px;
+    }
+
+    .btn {
+      display: inline-block;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      padding: 8px 16px;
+      color: #fff;
+      background-color: var(--primary);
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .btn:hover {
+      background-color: var(--primary-hover);
+    }
+
+    .btn:disabled {
+      background-color: #94a3b8;
+      cursor: not-allowed;
+    }
+
+    /* Preview Canvas Area */
+    .canvas-container {
+      margin-top: 16px;
+      position: relative;
+      background-color: #000;
+      border-radius: 6px;
+      overflow: hidden;
+      display: none;
+      max-height: 480px;
+      text-align: center;
+    }
+
+    #previewCanvas {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+
+    /* Results */
+    .result-reading {
+      background-color: #f8fafc;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 16px;
+      margin-bottom: 16px;
+      text-align: center;
+    }
+
+    .reading-label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .reading-value {
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: var(--text-main);
+      font-family: 'Inter', monospace;
+    }
+
+    .reading-unit {
+      font-size: 16px;
+      color: var(--text-muted);
+      font-weight: 400;
+      margin-left: 4px;
+    }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .stat-box {
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 12px;
+      text-align: center;
+      background: #ffffff;
+    }
+
+    .stat-title {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .stat-val {
+      font-size: 16px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    /* Table */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 12px;
+    }
+
+    th, td {
+      padding: 8px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    th {
+      color: var(--text-muted);
+      font-weight: 500;
+      background-color: #f8fafc;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .pill-int {
+      background-color: #f1f5f9;
+      color: #334155;
+    }
+
+    .pill-dec {
+      background-color: #fee2e2;
+      color: #b91c1c;
+    }
+
+    /* Alerts */
+    .alert {
+      padding: 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      margin-top: 14px;
+      display: none;
+    }
+
+    .alert-error {
+      background-color: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+
+    .alert-info {
+      background-color: #f0fdf4;
+      color: #166534;
+      border: 1px solid #bbf7d0;
+    }
+
+    /* Raw JSON */
+    details {
+      margin-top: 16px;
+      font-size: 12px;
+      border-top: 1px solid var(--border-color);
+      padding-top: 12px;
+    }
+
+    summary {
+      cursor: pointer;
+      color: var(--text-muted);
+      font-weight: 500;
+      margin-bottom: 8px;
+    }
+
+    pre {
+      background: #f8fafc;
+      padding: 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      overflow-x: auto;
+      font-family: monospace;
+      color: #334155;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="header-title">
+        <h1>Water Meter OCR Test Bench</h1>
+        <p>Two-Stage Automated Meter Reading (SigLIP 2 + YOLO26) via Flask</p>
+      </div>
+      <div class="badge-status">
+        <span class="status-dot"></span>
+        <span>Service Ready</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Left Column: Upload & Live Canvas -->
+      <div class="card">
+        <div class="card-title">
+          <span>อัปโหลดภาพมิเตอร์น้ำ</span>
+          <span id="loadingSpinner" style="display:none; font-size: 12px; color: var(--primary);">กำลังประมวลผล...</span>
+        </div>
+
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp">
+          <p><strong>คลิกเพื่อเลือกภาพ</strong> หรือลากไฟล์มาวางที่นี่</p>
+          <p style="font-size: 12px;">รองรับ JPEG, PNG, WebP (สูงสุด 15MB)</p>
+        </div>
+
+        <div class="alert alert-error" id="errorAlert"></div>
+
+        <div class="canvas-container" id="canvasContainer">
+          <canvas id="previewCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Right Column: Extracted Values & Diagnostics -->
+      <div class="card">
+        <div class="card-title">
+          <span>ผลการอ่านค่ามิเตอร์ (OCR Result)</span>
+        </div>
+
+        <div class="result-reading">
+          <div class="reading-label">Meter Reading</div>
+          <div>
+            <span class="reading-value" id="valReading">--</span>
+            <span class="reading-unit">m³</span>
+          </div>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-box">
+            <div class="stat-title">Numeric Value</div>
+            <div class="stat-val" id="valNumeric">--</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-title">Confidence</div>
+            <div class="stat-val" id="valConfidence">--</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-title">Latency</div>
+            <div class="stat-val" id="valLatency">--</div>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size: 13px; font-weight: 600; margin-bottom: 6px;">รายละเอียดย่อยแต่ละหลัก (Detected Digits)</div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Digit</th>
+                <th>Type</th>
+                <th>Confidence</th>
+                <th>Coordinates [x1, y1, x2, y2]</th>
+              </tr>
+            </thead>
+            <tbody id="digitsTableBody">
+              <tr>
+                <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">ยังไม่มีข้อมูลผลการตรวจจับ</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details>
+          <summary>ดูข้อมูล Raw JSON Response</summary>
+          <pre id="rawJsonResponse">{}</pre>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const canvasContainer = document.getElementById('canvasContainer');
+    const canvas = document.getElementById('previewCanvas');
+    const ctx = canvas.getContext('2d');
+    const loadingSpinner = document.getElementById('loadingSpinner');
+    const errorAlert = document.getElementById('errorAlert');
+
+    const valReading = document.getElementById('valReading');
+    const valNumeric = document.getElementById('valNumeric');
+    const valConfidence = document.getElementById('valConfidence');
+    const valLatency = document.getElementById('valLatency');
+    const digitsTableBody = document.getElementById('digitsTableBody');
+    const rawJsonResponse = document.getElementById('rawJsonResponse');
+
+    // Trigger file dialog on dropzone click
+    dropzone.addEventListener('click', () => fileInput.click());
+
+    // Drag and drop handlers
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleFile(e.target.files[0]);
+      }
+    });
+
+    async function handleFile(file) {
+      errorAlert.style.display = 'none';
+      errorAlert.textContent = '';
+      loadingSpinner.style.display = 'inline';
+
+      // Load local image into canvas for preview
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          canvas.width = img.width;
+          canvas.height = img.height;
+          ctx.drawImage(img, 0, 0);
+          canvasContainer.style.display = 'block';
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+
+      // Send to Flask OCR endpoint
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const response = await fetch('/api/v1/ocr/water-meter', {
+          method: 'POST',
+          body: formData
+        });
+
+        const result = await response.json();
+        loadingSpinner.style.display = 'none';
+        rawJsonResponse.textContent = JSON.stringify(result, null, 2);
+
+        if (!response.ok || !result.success) {
+          showError(result.error || 'การประมวลผลล้มเหลว');
+          resetDisplay();
+          return;
+        }
+
+        renderResults(result.data, file);
+      } catch (err) {
+        loadingSpinner.style.display = 'none';
+        showError('เกิดข้อผิดพลาดในการเชื่อมต่อ API: ' + err.message);
+        resetDisplay();
+      }
+    }
+
+    function showError(msg) {
+      errorAlert.textContent = msg;
+      errorAlert.style.display = 'block';
+    }
+
+    function resetDisplay() {
+      valReading.textContent = '--';
+      valNumeric.textContent = '--';
+      valConfidence.textContent = '--';
+      valLatency.textContent = '--';
+      digitsTableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">ไม่พบตัวเลขหรือภาพไม่ถูกต้อง</td></tr>`;
+    }
+
+    function renderResults(data, file) {
+      valReading.textContent = data.raw_reading;
+      valNumeric.textContent = data.numeric_value.toLocaleString();
+      valConfidence.textContent = (data.confidence * 100).toFixed(1) + '%';
+      valLatency.textContent = data.latency_ms + ' ms';
+
+      // Render table
+      if (data.digits && data.digits.length > 0) {
+        digitsTableBody.innerHTML = data.digits.map((d, idx) => {
+          const typePill = d.is_decimal
+            ? `<span class="pill pill-dec">Decimal (Red)</span>`
+            : `<span class="pill pill-int">Integer (Black)</span>`;
+          return `
+            <tr>
+              <td>${idx + 1}</td>
+              <td><strong>${d.digit}</strong></td>
+              <td>${typePill}</td>
+              <td>${(d.confidence * 100).toFixed(1)}%</td>
+              <td style="font-family: monospace;">[${d.bbox.join(', ')}]</td>
+            </tr>
+          `;
+        }).join('');
+
+        // Draw bounding boxes on canvas
+        drawBoundingBoxes(data.digits);
+      } else {
+        digitsTableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">ไม่มีรายการหลักตัวเลข</td></tr>`;
+      }
+    }
+
+    function drawBoundingBoxes(digits) {
+      digits.forEach((d) => {
+        const [x1, y1, x2, y2] = d.bbox;
+        const width = x2 - x1;
+        const height = y2 - y1;
+
+        ctx.lineWidth = Math.max(2, Math.round(canvas.width / 300));
+        ctx.strokeStyle = d.is_decimal ? '#ef4444' : '#10b981';
+        ctx.fillStyle = d.is_decimal ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)';
+
+        // Draw box & fill
+        ctx.strokeRect(x1, y1, width, height);
+        ctx.fillRect(x1, y1, width, height);
+
+        // Label tag
+        ctx.fillStyle = d.is_decimal ? '#ef4444' : '#10b981';
+        ctx.fillRect(x1, Math.max(0, y1 - 20), 24, 20);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText(d.digit, x1 + 6, Math.max(14, y1 - 5));
+      });
+    }
+  </script>
+</body>
+</html>

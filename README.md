@@ -43,13 +43,11 @@ uv run pytest tests/ -v
 
 #### Windows (One-Click)
 
-ดับเบิลคลิกไฟล์ `run.bat` หรือรันผ่าน Command Prompt:
-
-```cmd
-run.bat
-```
+- **FastAPI Service:** ดับเบิลคลิก `run.bat` (รันบนพอร์ต 8000)
+- **Flask Web UI (White Theme):** ดับเบิลคลิก `run_flask.bat` (รันบนพอร์ต 5000)
 
 #### FastAPI (Recommended — High-Throughput Async + Auto Docs)
+
 
 
 Start the FastAPI server on port 8000:

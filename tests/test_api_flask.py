@@ -13,6 +13,16 @@ def test_flask_health_endpoint():
     assert data["status"] == "ok"
 
 
+def test_flask_index_page_returns_html():
+    app = create_flask_app(use_dummy=True)
+    client = app.test_client()
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"Water Meter OCR Test Bench" in response.data
+    assert b"previewCanvas" in response.data
+
+
+
 def test_flask_ocr_file_upload():
     app = create_flask_app(use_dummy=True)
     client = app.test_client()

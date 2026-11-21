@@ -1,5 +1,6 @@
+import os
 from typing import Optional
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 
 from water_meter_ocr.config import Settings
 from water_meter_ocr.pipeline import WaterMeterPipeline
@@ -10,12 +11,18 @@ def create_flask_app(
     settings: Optional[Settings] = None,
     use_dummy: bool = False,
 ) -> Flask:
-    """Flask application factory for Water Meter OCR service (Compatibility adapter)."""
+    """Flask application factory for Water Meter OCR service (Web UI & API)."""
     cfg = settings or Settings()
     pipe = pipeline or WaterMeterPipeline(settings=cfg, use_dummy=use_dummy)
 
-    app = Flask(cfg.app_name)
+    template_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
+    app = Flask(cfg.app_name, template_folder=template_dir)
     app.config["MAX_CONTENT_LENGTH"] = cfg.max_upload_size_mb * 1024 * 1024
+
+    @app.route("/", methods=["GET"])
+    def index():
+        """Render White Theme Web Test Bench."""
+        return render_template("index.html")
 
     @app.route("/health", methods=["GET"])
     def health():
@@ -24,6 +31,7 @@ def create_flask_app(
             "app": cfg.app_name,
             "dummy_mode": pipe.use_dummy,
         })
+
 
     @app.route("/api/v1/ocr/water-meter", methods=["POST"])
     def ocr_meter():
