@@ -41,7 +41,16 @@ uv run pytest tests/ -v
 
 ### 3. Starting the API Server
 
+#### Windows (One-Click)
+
+ดับเบิลคลิกไฟล์ `run.bat` หรือรันผ่าน Command Prompt:
+
+```cmd
+run.bat
+```
+
 #### FastAPI (Recommended — High-Throughput Async + Auto Docs)
+
 
 Start the FastAPI server on port 8000:
 
