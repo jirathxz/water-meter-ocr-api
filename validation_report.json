@@ -1,0 +1,117 @@
+{
+  "dataset_size": 100,
+  "total_evaluated": 100,
+  "exact_match_rate_pct": 81.0,
+  "close_match_rate_pct_tol_0_05": 87.0,
+  "character_recognition_rate_crr_pct": 91.45,
+  "mean_absolute_error_mae": 21.9684,
+  "median_absolute_error": 0.0,
+  "avg_latency_ms": 334.38,
+  "total_evaluation_time_sec": 33.45,
+  "sample_errors": [
+    {
+      "photo_name": "id_53_value_595_825.jpg",
+      "ground_truth": 595.825,
+      "predicted": 595.025,
+      "pred_reading": "00595.025",
+      "abs_error": 0.8,
+      "num_detected_digits": 8
+    },
+    {
+      "photo_name": "id_880_value_462_079.jpg",
+      "ground_truth": 462.079,
+      "predicted": 492.076,
+      "pred_reading": "00492.076",
+      "abs_error": 29.997,
+      "num_detected_digits": 8
+    },
+    {
+      "photo_name": "id_737_value_119_002.jpg",
+      "ground_truth": 119.00200000000001,
+      "predicted": 11.9,
+      "pred_reading": "0011.900",
+      "abs_error": 107.102,
+      "num_detected_digits": 7
+    },
+    {
+      "photo_name": "id_303_value_18_245.jpg",
+      "ground_truth": 18.245,
+      "predicted": 84.0,
+      "pred_reading": "84",
+      "abs_error": 65.755,
+      "num_detected_digits": 2
+    },
+    {
+      "photo_name": "id_74_value_183_642.jpg",
+      "ground_truth": 183.642,
+      "predicted": 183.972,
+      "pred_reading": "00183.972",
+      "abs_error": 0.33,
+      "num_detected_digits": 8
+    },
+    {
+      "photo_name": "id_1050_value_60_509.jpg",
+      "ground_truth": 60.50899999999999,
+      "predicted": 0.509,
+      "pred_reading": "00000.509",
+      "abs_error": 60.0,
+      "num_detected_digits": 8
+    },
+    {
+      "photo_name": "id_751_value_156_29.jpg",
+      "ground_truth": 156.29,
+      "predicted": 156.2,
+      "pred_reading": "00156.200",
+      "abs_error": 0.09,
+      "num_detected_digits": 8
+    },
+    {
+      "photo_name": "id_9_value_18_724.jpg",
+      "ground_truth": 18.724,
+      "predicted": 0.187,
+      "pred_reading": "000.187",
+      "abs_error": 18.537,
+      "num_detected_digits": 6
+    },
+    {
+      "photo_name": "id_309_value_976_451.jpg",
+      "ground_truth": 976.451,
+      "predicted": 976.35,
+      "pred_reading": "00976.350",
+      "abs_error": 0.101,
+      "num_detected_digits": 8
+    },
+    {
+      "photo_name": "id_58_value_336_0.jpg",
+      "ground_truth": 336.0,
+      "predicted": 0.336,
+      "pred_reading": "00.336",
+      "abs_error": 335.664,
+      "num_detected_digits": 5
+    },
+    {
+      "photo_name": "id_654_value_489_464.jpg",
+      "ground_truth": 489.464,
+      "predicted": 79.494,
+      "pred_reading": "0079.494",
+      "abs_error": 409.97,
+      "num_detected_digits": 7
+    },
+    {
+      "photo_name": "id_419_value_1227_0.jpg",
+      "ground_truth": 1227.0,
+      "predicted": 72.21,
+      "pred_reading": "72.210",
+      "abs_error": 1154.79,
+      "num_detected_digits": 5
+    },
+    {
+      "photo_name": "id_278_value_15_208.jpg",
+      "ground_truth": 15.208,
+      "predicted": 1.52,
+      "pred_reading": "0001.520",
+      "abs_error": 13.688,
+      "num_detected_digits": 7
+    }
+  ]
+}

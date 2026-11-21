@@ -60,3 +60,59 @@ def test_detect_digits_mock_mode():
     assert len(results) == 2
     assert results[0].digit == "1"
     assert results[1].digit == "2"
+
+
+def test_vertical_meter_layout_resolution():
+    detector = Stage2DigitDetector(use_dummy=True)
+    # Digits aligned vertically: y=10..150, x ~ 40
+    # 0, 0, 0, 2, 1, 8, 6, 0 along y
+    dets = [
+        DigitDetection(digit="0", confidence=0.90, bbox=[40, 10, 60, 25], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="0", confidence=0.90, bbox=[40, 30, 60, 45], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="0", confidence=0.90, bbox=[40, 50, 60, 65], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="2", confidence=0.91, bbox=[40, 70, 60, 85], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="1", confidence=0.92, bbox=[40, 90, 60, 105], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="8", confidence=0.93, bbox=[40, 110, 60, 125], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="6", confidence=0.94, bbox=[40, 130, 60, 145], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="0", confidence=0.95, bbox=[40, 150, 60, 165], is_decimal=False, is_half_digit=False),
+    ]
+    reading_str, val = detector.assemble_reading(dets)
+    assert reading_str == "00021.860"
+    assert val == 21.86
+
+
+def test_inverted_upside_down_meter_resolution():
+    detector = Stage2DigitDetector(use_dummy=True)
+    # Left-to-right gives trailing zeros: "23613000"
+    # Reversing gives leading zeros: "00031.632"
+    dets = [
+        DigitDetection(digit="2", confidence=0.90, bbox=[10, 10, 25, 30], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="3", confidence=0.90, bbox=[30, 10, 45, 30], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="6", confidence=0.90, bbox=[50, 10, 65, 30], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="1", confidence=0.90, bbox=[70, 10, 85, 30], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="3", confidence=0.90, bbox=[90, 10, 105, 30], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="0", confidence=0.90, bbox=[110, 10, 125, 30], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="0", confidence=0.90, bbox=[130, 10, 145, 30], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="0", confidence=0.90, bbox=[150, 10, 165, 30], is_decimal=False, is_half_digit=False),
+    ]
+    reading_str, val = detector.assemble_reading(dets)
+    assert reading_str == "00031.632"
+    assert val == 31.632
+
+
+def test_spatial_outlier_suppression():
+    detector = Stage2DigitDetector(use_dummy=True)
+    # 8 counter digits at x=10..150, step=20
+    counter = [
+        DigitDetection(digit="0", confidence=0.9, bbox=[10 + i * 20, 10, 25 + i * 20, 30], is_decimal=False, is_half_digit=False)
+        for i in range(8)
+    ]
+    # Outlier casing serial digits far away at x=500..540
+    outliers = [
+        DigitDetection(digit="9", confidence=0.5, bbox=[500, 80, 515, 100], is_decimal=False, is_half_digit=False),
+        DigitDetection(digit="9", confidence=0.5, bbox=[520, 80, 535, 100], is_decimal=False, is_half_digit=False),
+    ]
+    all_dets = counter + outliers
+    clean = detector.resolve_rolling_digits(all_dets)
+    assert len(clean) == 8
+
