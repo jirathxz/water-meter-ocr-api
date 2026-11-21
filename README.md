@@ -41,12 +41,17 @@ uv run pytest tests/ -v
 
 ### 3. Starting the API Server
 
-#### Windows (One-Click)
+#### Windows (All-in-One)
 
-- **FastAPI Service:** ดับเบิลคลิก `run.bat` (รันบนพอร์ต 8000)
-- **Flask Web UI (White Theme):** ดับเบิลคลิก `run_flask.bat` (รันบนพอร์ต 5000)
+ดับเบิลคลิกไฟล์ `run.bat` หรือพิมพ์ `run.bat` ใน Terminal โดยระบบจะมีเมนูให้เลือก:
 
-#### FastAPI (Recommended — High-Throughput Async + Auto Docs)
+- **[1] Flask Web UI + API (Default):** รันหน้าเว็บทดสอบ White Theme และ API บนพอร์ต 5000 (`http://localhost:5000`)
+- **[2] FastAPI Service:** รัน FastAPI Asynchronous Service พร้อม Swagger Docs บนพอร์ต 8000 (`http://localhost:8000/docs`)
+- **[3] Run Both Services:** รันทั้ง 2 บริการพร้อมกัน (5000 & 8000)
+- **[4] Run Automated Tests:** รันชุดทดสอบ pytest ทั้งหมด
+
+#### Manual Command Line
+
 
 
 

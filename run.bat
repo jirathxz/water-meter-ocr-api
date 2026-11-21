@@ -1,5 +1,5 @@
 @echo off
-setlocal
+setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ========================================================
@@ -24,15 +24,58 @@ if %errorlevel% neq 0 (
 )
 
 echo.
-echo [*] Starting FastAPI server on http://localhost:8000
-echo [*] OpenAPI Swagger documentation: http://localhost:8000/docs
-echo [*] Press Ctrl+C to stop the server.
+echo Select Service to Run:
+echo   [1] Flask Web UI + API (http://localhost:5000) [Default]
+echo   [2] FastAPI High-Performance Service (http://localhost:8000/docs)
+echo   [3] Run Both Services Concurrently (Ports 5000 and 8000)
+echo   [4] Run Automated Test Suite (pytest)
 echo.
 
-call uv run uvicorn src.water_meter_ocr.api_fastapi:app --host 0.0.0.0 --port 8000 --reload
+set "CHOICE=1"
+set /p "CHOICE=Enter choice [1-4] (Press Enter for 1): "
 
+if "%CHOICE%"=="1" goto run_flask
+if "%CHOICE%"=="2" goto run_fastapi
+if "%CHOICE%"=="3" goto run_both
+if "%CHOICE%"=="4" goto run_tests
+
+echo Invalid selection, defaulting to [1] Flask Web UI...
+goto run_flask
+
+:run_flask
+echo.
+echo [*] Starting Flask Web Test Bench on http://localhost:5000
+echo [*] Press Ctrl+C to stop.
+echo.
+call uv run python -m src.water_meter_ocr.api_flask
+goto end
+
+:run_fastapi
+echo.
+echo [*] Starting FastAPI server on http://localhost:8000
+echo [*] Swagger UI: http://localhost:8000/docs
+echo [*] Press Ctrl+C to stop.
+echo.
+call uv run uvicorn src.water_meter_ocr.api_fastapi:app --host 0.0.0.0 --port 8000 --reload
+goto end
+
+:run_both
+echo.
+echo [*] Launching FastAPI in background on http://localhost:8000 (Swagger: /docs)...
+start "FastAPI Server (Port 8000)" cmd /k "cd /d %~dp0 && uv run uvicorn src.water_meter_ocr.api_fastapi:app --host 0.0.0.0 --port 8000 --reload"
+echo [*] Launching Flask Web UI on http://localhost:5000...
+call uv run python -m src.water_meter_ocr.api_flask
+goto end
+
+:run_tests
+echo.
+echo [*] Running pytest test suite...
+call uv run pytest tests/ -v
+goto end
+
+:end
 if %errorlevel% neq 0 (
     echo.
-    echo [!] Server exited with an error.
+    echo [!] Process exited with an error.
     pause
 )
