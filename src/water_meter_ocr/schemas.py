@@ -21,6 +21,16 @@ class DigitDetection(BaseModel):
         default=False,
         description="True if the wheel is caught in a rolling transition state between two digits",
     )
+    dial_color: str = Field(
+        default="black",
+        description="Color classification per OIML R 49-1: 'black' (cubic meters) or 'red' (liters)",
+    )
+    redness_score: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description="Normalized dual-color-space (HSV + CIELAB a*) redness score in [0, 1]",
+    )
 
 
 class Stage1Result(BaseModel):
@@ -40,6 +50,14 @@ class MeterReadingResult(BaseModel):
 
     raw_reading: str = Field(..., description="Formatted meter reading string (e.g. '00142.85')")
     numeric_value: float = Field(..., description="Parsed floating-point meter reading in m^3")
+    cubic_meters: Optional[int] = Field(
+        default=None,
+        description="Whole cubic meter (m^3) integer reading parsed from black dials",
+    )
+    liters_part: Optional[str] = Field(
+        default=None,
+        description="Fractional liter digits parsed from red dials (e.g. '881')",
+    )
     confidence: float = Field(..., ge=0.0, le=1.0, description="Average confidence score across all digits")
     digits: List[DigitDetection] = Field(default_factory=list, description="Ordered detected digits from left to right")
     latency_ms: float = Field(..., description="Total pipeline latency in milliseconds")

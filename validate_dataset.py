@@ -4,7 +4,7 @@ import os
 import time
 from typing import Dict, List, Tuple
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 from ultralytics import YOLO
 
 from water_meter_ocr.config import Settings
@@ -68,7 +68,7 @@ def run_benchmark(
         total_tested += 1
 
         t0 = time.perf_counter()
-        img = Image.open(img_path).convert("RGB")
+        img = ImageOps.exif_transpose(Image.open(img_path)).convert("RGB")
         digits = detector.detect_digits(img)
         reading_str, pred_val = detector.assemble_reading(digits)
         dt_ms = (time.perf_counter() - t0) * 1000.0

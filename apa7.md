@@ -90,3 +90,54 @@ Pallets. (2010). *Flask: A lightweight WSGI web application framework* [Computer
 - **Documentation & Source:** https://flask.palletsprojects.com  
 - **Relevance to System:** Powers the secondary backward-compatibility service adapter. Provides a lightweight, minimalist WSGI microframework wrapper around the core inference pipeline for seamless integration into legacy Python backends and testing environments.
 
+---
+
+### 10. International Metrological Color Convention (Cubic Meters vs. Liters)
+
+**Citation (APA 7th):**  
+International Organization of Legal Metrology. (2024). *Water meters for cold potable water and hot water: Part 1. Metrological and technical requirements* (OIML R 49-1:2024). https://www.oiml.org/
+
+- **Quality Check:** International Legal Metrology Standard (OIML).
+- **Relevance to System:** Establishes the formal color-coding rule for water meter indicating devices: **black** designates the cubic metre ($\text{m}^3$) and its integer multiples, whereas **red** designates sub-multiples of a cubic metre (liters / fractional decimals) on numbers, wheels, pointers, or aperture frames. Our monotonic suffix-partition solver in `ColorUnitSeparator` enforces this physical constraint (contiguous black $\text{m}^3$ prefix followed by contiguous red liter suffix).
+
+---
+
+### 11. HSV Chromatic Segmentation for Red Decimal Dials
+
+**Citation (APA 7th):**  
+Rodríguez, M., Berdugo, G., Jabba, D., Calle, M., & Jimeno, M. (2014). HD_MR: A new algorithm for number recognition in electrical meters. *Turkish Journal of Electrical Engineering & Computer Sciences*, *22*(1), 87–96. https://doi.org/10.3906/elk-1202-34
+
+- **Quality Check:** Peer-reviewed Journal (TÜBİTAK Academic Journals, indexed in SCIE / Scopus).
+- **Relevance to System:** Introduces dual-range **HSV (Hue, Saturation, Value)** thresholding to decouple chromaticity from uneven ambient illumination and protective-glass reflections, isolating red-colored / red-framed decimal digits from black integer wheels before sequence reconstruction.
+
+---
+
+### 12. Multi-Color-Space Illumination Robustness (HSV & CIELAB $L^*a^*b^*$)
+
+**Citation (APA 7th):**  
+Alfraheed, M. (2024). Computer vision-based method for digitizing the surface of the dial instrument and tracking the pointer's movement. *Jordan Journal of Electrical Engineering*, *10*(3), 397–414. https://doi.org/10.5455/jjee.204-1700170952
+
+- **Quality Check:** Peer-reviewed Journal (Scopus-indexed).
+- **Relevance to System:** Benchmarks RGB, HSV, YCbCr, and CIELAB ($L^*a^*b^*$) color spaces on analog meter faces under glare and cast shadows. Demonstrates that combining HSV hue masking with the **CIELAB $a^*$ (green-to-red opponent) channel** eliminates false positives from warm shadows on black digits while preserving faded crimson/red liter indicators.
+
+---
+
+### 13. Deep Learning Separation of Black ($\text{m}^3$) and Red (Liter) Water Meter Digits
+
+**Citation (APA 7th):**  
+Nguyen Van, B., Hoang Nguyen, A., Tran-Trung, K., Ho Huong, T., Duong Thi Hong, H., Nguyen Trung, H., & Truong Hoang, V. (2025). Water meter reading based on text recognition techniques and deep learning. *IEEE Access*, *13*, 41422–41434. https://doi.org/10.1109/ACCESS.2025.3547225
+
+- **Quality Check:** Q1 (Scimago / JCR), Publisher: IEEE.
+- **Relevance to System:** Models mechanical water meter displays explicitly according to their dual-color numerical layout (black digits indicating billing volume in $\text{m}^3$ and red digits indicating fractional liters), validating two-stage region localization followed by color-aware sequence parsing.
+
+---
+
+### 14. YOLO + OCR Color-Aware Water Meter Digit Recognition
+
+**Citation (APA 7th):**  
+Syahfahlevi, F. A., Sudianto, S., & Sa'adah, A. (2026). Enhancing water meter digit recognition using YOLO-OCR. *Engineering, Technology & Applied Science Research*, *16*(3), 34838–34846. https://doi.org/10.48084/etasr.17291
+
+- **Quality Check:** Peer-reviewed Journal (Scopus / Web of Science ESCI indexed).
+- **Relevance to System:** Demonstrates a YOLO + OCR recognition pipeline explicitly distinguishing black cubic-meter integers from red liter decimal counters to prevent 1000× unit-scaling errors in automated municipal water billing.
+
+

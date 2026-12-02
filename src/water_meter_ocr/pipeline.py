@@ -75,6 +75,10 @@ class WaterMeterPipeline:
 
         raw_reading, numeric_val = self.stage2.assemble_reading(digits)
 
+        int_str, _, dec_str = raw_reading.partition(".")
+        cubic_meters = int(int_str) if int_str.isdigit() else 0
+        liters_part = dec_str if dec_str else None
+
         # Average confidence
         avg_conf = (
             sum(d.confidence for d in digits) / len(digits) if digits else s1_result.meter_probability
@@ -85,6 +89,8 @@ class WaterMeterPipeline:
         result = MeterReadingResult(
             raw_reading=raw_reading,
             numeric_value=numeric_val,
+            cubic_meters=cubic_meters,
+            liters_part=liters_part,
             confidence=round(avg_conf, 4),
             digits=digits,
             latency_ms=round(latency_ms, 2),

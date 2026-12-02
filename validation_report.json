@@ -1,13 +1,13 @@
 {
   "dataset_size": 100,
   "total_evaluated": 100,
-  "exact_match_rate_pct": 81.0,
-  "close_match_rate_pct_tol_0_05": 87.0,
-  "character_recognition_rate_crr_pct": 91.45,
-  "mean_absolute_error_mae": 21.9684,
+  "exact_match_rate_pct": 82.0,
+  "close_match_rate_pct_tol_0_05": 91.0,
+  "character_recognition_rate_crr_pct": 94.94,
+  "mean_absolute_error_mae": 714.9418,
   "median_absolute_error": 0.0,
-  "avg_latency_ms": 334.38,
-  "total_evaluation_time_sec": 33.45,
+  "avg_latency_ms": 213.9,
+  "total_evaluation_time_sec": 21.41,
   "sample_errors": [
     {
       "photo_name": "id_53_value_595_825.jpg",
@@ -26,19 +26,11 @@
       "num_detected_digits": 8
     },
     {
-      "photo_name": "id_737_value_119_002.jpg",
-      "ground_truth": 119.00200000000001,
-      "predicted": 11.9,
-      "pred_reading": "0011.900",
-      "abs_error": 107.102,
-      "num_detected_digits": 7
-    },
-    {
       "photo_name": "id_303_value_18_245.jpg",
       "ground_truth": 18.245,
-      "predicted": 84.0,
-      "pred_reading": "84",
-      "abs_error": 65.755,
+      "predicted": 8.4,
+      "pred_reading": "8.4",
+      "abs_error": 9.845,
       "num_detected_digits": 2
     },
     {
@@ -66,28 +58,12 @@
       "num_detected_digits": 8
     },
     {
-      "photo_name": "id_9_value_18_724.jpg",
-      "ground_truth": 18.724,
-      "predicted": 0.187,
-      "pred_reading": "000.187",
-      "abs_error": 18.537,
-      "num_detected_digits": 6
-    },
-    {
       "photo_name": "id_309_value_976_451.jpg",
       "ground_truth": 976.451,
       "predicted": 976.35,
       "pred_reading": "00976.350",
       "abs_error": 0.101,
       "num_detected_digits": 8
-    },
-    {
-      "photo_name": "id_58_value_336_0.jpg",
-      "ground_truth": 336.0,
-      "predicted": 0.336,
-      "pred_reading": "00.336",
-      "abs_error": 335.664,
-      "num_detected_digits": 5
     },
     {
       "photo_name": "id_654_value_489_464.jpg",
@@ -100,18 +76,10 @@
     {
       "photo_name": "id_419_value_1227_0.jpg",
       "ground_truth": 1227.0,
-      "predicted": 72.21,
-      "pred_reading": "72.210",
-      "abs_error": 1154.79,
+      "predicted": 72210.0,
+      "pred_reading": "72210",
+      "abs_error": 70983.0,
       "num_detected_digits": 5
-    },
-    {
-      "photo_name": "id_278_value_15_208.jpg",
-      "ground_truth": 15.208,
-      "predicted": 1.52,
-      "pred_reading": "0001.520",
-      "abs_error": 13.688,
-      "num_detected_digits": 7
     }
   ]
 }

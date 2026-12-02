@@ -369,34 +369,35 @@
 
         <div class="stats-row">
           <div class="stat-box">
-            <div class="stat-title">Numeric Value</div>
-            <div class="stat-val" id="valNumeric">--</div>
+            <div class="stat-title">Cubic Meters (Black)</div>
+            <div class="stat-val" id="valCubic">--</div>
           </div>
           <div class="stat-box">
-            <div class="stat-title">Confidence</div>
+            <div class="stat-title">Liters / Decimal (Red)</div>
+            <div class="stat-val" id="valLiters" style="color: var(--danger);">--</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-title">Confidence / Latency</div>
             <div class="stat-val" id="valConfidence">--</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-title">Latency</div>
-            <div class="stat-val" id="valLatency">--</div>
           </div>
         </div>
 
         <div>
-          <div style="font-size: 13px; font-weight: 600; margin-bottom: 6px;">รายละเอียดย่อยแต่ละหลัก (Detected Digits)</div>
+          <div style="font-size: 13px; font-weight: 600; margin-bottom: 6px;">รายละเอียดย่อยแต่ละหลัก (Color-Separated: HSV + CIELAB a*)</div>
           <table>
             <thead>
               <tr>
                 <th>#</th>
                 <th>Digit</th>
-                <th>Type</th>
-                <th>Confidence</th>
+                <th>Dial Color / Unit</th>
+                <th>Redness</th>
+                <th>Conf.</th>
                 <th>Coordinates [x1, y1, x2, y2]</th>
               </tr>
             </thead>
             <tbody id="digitsTableBody">
               <tr>
-                <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">ยังไม่มีข้อมูลผลการตรวจจับ</td>
+                <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px;">ยังไม่มีข้อมูลผลการตรวจจับ</td>
               </tr>
             </tbody>
           </table>
@@ -420,9 +421,9 @@
     const errorAlert = document.getElementById('errorAlert');
 
     const valReading = document.getElementById('valReading');
-    const valNumeric = document.getElementById('valNumeric');
+    const valCubic = document.getElementById('valCubic');
+    const valLiters = document.getElementById('valLiters');
     const valConfidence = document.getElementById('valConfidence');
-    const valLatency = document.getElementById('valLatency');
     const digitsTableBody = document.getElementById('digitsTableBody');
     const rawJsonResponse = document.getElementById('rawJsonResponse');
 
@@ -505,29 +506,31 @@
 
     function resetDisplay() {
       valReading.textContent = '--';
-      valNumeric.textContent = '--';
+      valCubic.textContent = '--';
+      valLiters.textContent = '--';
       valConfidence.textContent = '--';
-      valLatency.textContent = '--';
-      digitsTableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">ไม่พบตัวเลขหรือภาพไม่ถูกต้อง</td></tr>`;
+      digitsTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px;">ไม่พบตัวเลขหรือภาพไม่ถูกต้อง</td></tr>`;
     }
 
     function renderResults(data, file) {
       valReading.textContent = data.raw_reading;
-      valNumeric.textContent = data.numeric_value.toLocaleString();
-      valConfidence.textContent = (data.confidence * 100).toFixed(1) + '%';
-      valLatency.textContent = data.latency_ms + ' ms';
+      valCubic.textContent = (data.cubic_meters !== null && data.cubic_meters !== undefined) ? `${data.cubic_meters.toLocaleString()} m³` : '--';
+      valLiters.textContent = data.liters_part ? `.${data.liters_part} m³` : '0 (None)';
+      valConfidence.textContent = `${(data.confidence * 100).toFixed(1)}% / ${data.latency_ms} ms`;
 
       // Render table
       if (data.digits && data.digits.length > 0) {
         digitsTableBody.innerHTML = data.digits.map((d, idx) => {
           const typePill = d.is_decimal
-            ? `<span class="pill pill-dec">Decimal (Red)</span>`
-            : `<span class="pill pill-int">Integer (Black)</span>`;
+            ? `<span class="pill pill-dec">Red (Liter)</span>`
+            : `<span class="pill pill-int">Black (m³)</span>`;
+          const redness = typeof d.redness_score === 'number' ? d.redness_score.toFixed(2) : '0.00';
           return `
             <tr>
               <td>${idx + 1}</td>
               <td><strong>${d.digit}</strong></td>
               <td>${typePill}</td>
+              <td>${redness}</td>
               <td>${(d.confidence * 100).toFixed(1)}%</td>
               <td style="font-family: monospace;">[${d.bbox.join(', ')}]</td>
             </tr>
@@ -537,7 +540,7 @@
         // Draw bounding boxes on canvas
         drawBoundingBoxes(data.digits);
       } else {
-        digitsTableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">ไม่มีรายการหลักตัวเลข</td></tr>`;
+        digitsTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">ไม่มีรายการหลักตัวเลข</td></tr>`;
       }
     }
 

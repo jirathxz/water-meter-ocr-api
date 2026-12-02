@@ -1,8 +1,9 @@
 import threading
 from typing import List, Optional, Tuple
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
+from water_meter_ocr.color_separator import ColorUnitSeparator
 from water_meter_ocr.config import Settings
 from water_meter_ocr.schemas import DigitDetection
 
@@ -10,7 +11,7 @@ from water_meter_ocr.schemas import DigitDetection
 class Stage2DigitDetector:
     """Stage 2: YOLO26 digit detection, rolling half-digit resolution,
 
-    and horizontal reading reconstruction for analog water meters.
+    color-based cubic-meter/liter separation, and reading reconstruction.
     """
 
     def __init__(self, settings: Optional[Settings] = None, use_dummy: bool = False):
@@ -19,6 +20,7 @@ class Stage2DigitDetector:
         self._dummy_detections: Optional[List[DigitDetection]] = None
         self._model = None
         self._lock = threading.Lock()
+        self.color_separator = ColorUnitSeparator()
 
         if not self.use_dummy:
             self._load_yolo_model()
@@ -166,8 +168,8 @@ class Stage2DigitDetector:
             for idx, d in enumerate(sorted_dets):
                 d.is_decimal = idx >= (len(sorted_dets) - 3)
 
-        # Fallback decimal assignment when red boxes were not detected
-        if not any(d.is_decimal for d in sorted_dets) and len(sorted_dets) >= 5:
+        # Fallback decimal assignment only for 7-8 wheel counters on grayscale/colorless inputs
+        if not any(d.is_decimal for d in sorted_dets) and len(sorted_dets) >= 7:
             num_int = len(sorted_dets) - 3
             for idx, d in enumerate(sorted_dets):
                 d.is_decimal = idx >= num_int
@@ -176,6 +178,7 @@ class Stage2DigitDetector:
         decimal_chars: List[str] = []
 
         for d in sorted_dets:
+            d.dial_color = "red" if d.is_decimal else "black"
             if d.is_decimal:
                 decimal_chars.append(d.digit)
             else:
@@ -194,10 +197,11 @@ class Stage2DigitDetector:
 
     def detect_digits(self, roi_image: Image.Image) -> List[DigitDetection]:
         """Perform digit inference on the cropped counter image."""
+        roi_image = ImageOps.exif_transpose(roi_image)
         if self.use_dummy:
             if self._dummy_detections is not None:
                 return self._dummy_detections
-            # Default dummy: 5 integer digits
+            # Default dummy: 3 black m^3 digits + 2 red liter digits
             w, h = roi_image.size
             slot_w = w / 5.0
             return [
@@ -207,11 +211,12 @@ class Stage2DigitDetector:
                     bbox=[int(i * slot_w + 2), 5, int((i + 1) * slot_w - 2), h - 5],
                     is_decimal=(i >= 3),
                     is_half_digit=False,
+                    dial_color=("red" if i >= 3 else "black"),
                 )
                 for i in range(5)
             ]
 
-        # Real YOLO26 inference
+        # Real YOLO26 inference + dual-color-space (HSV + CIELAB a*) separation
         try:
             with self._lock:
                 results = self._model(
@@ -233,16 +238,13 @@ class Stage2DigitDetector:
                     cls_name = r.names.get(cls_id, str(cls_id)).strip()
                     cls_lower = cls_name.lower()
 
-                    # Check for 'red' dial indicator region
                     if cls_lower == "red":
                         red_boxes.append(xyxy)
                         continue
 
-                    # Ignore non-digit background/ROI classes
                     if cls_lower in {"reading digit", "black", "white"}:
                         continue
 
-                    # Filter and extract digit character (0-9)
                     digit_char = "".join(filter(str.isdigit, cls_name))
                     if not digit_char:
                         continue
@@ -250,29 +252,19 @@ class Stage2DigitDetector:
                     is_half = "half" in cls_lower
                     raw_digits.append((digit_char, conf, xyxy, is_half))
 
-            # Assemble final detections with spatial red/decimal check
-            detections: List[DigitDetection] = []
-            for digit_char, conf, xyxy, is_half in raw_digits:
-                # Check if this digit lies inside or intersects any red dial box
-                is_dec = False
-                w_digit = max(xyxy[2] - xyxy[0], 1)
-                for rx1, ry1, rx2, ry2 in red_boxes:
-                    overlap_x = max(0, min(xyxy[2], rx2) - max(xyxy[0], rx1))
-                    if (overlap_x / w_digit) > 0.40:
-                        is_dec = True
-                        break
-
-                detections.append(
-                    DigitDetection(
-                        digit=digit_char,
-                        confidence=conf,
-                        bbox=xyxy,
-                        is_decimal=is_dec,
-                        is_half_digit=is_half,
-                    )
+            detections = [
+                DigitDetection(
+                    digit=digit_char,
+                    confidence=conf,
+                    bbox=xyxy,
+                    is_decimal=False,
+                    is_half_digit=is_half,
                 )
+                for digit_char, conf, xyxy, is_half in raw_digits
+            ]
 
-            return self.resolve_rolling_digits(detections)
+            clean_dets = self.resolve_rolling_digits(detections)
+            return self.color_separator.classify_and_orient(roi_image, clean_dets, red_boxes)
         except Exception:
             return []
 
