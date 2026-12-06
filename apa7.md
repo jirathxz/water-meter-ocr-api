@@ -140,4 +140,15 @@ Syahfahlevi, F. A., Sudianto, S., & Sa'adah, A. (2026). Enhancing water meter di
 - **Quality Check:** Peer-reviewed Journal (Scopus / Web of Science ESCI indexed).
 - **Relevance to System:** Demonstrates a YOLO + OCR recognition pipeline explicitly distinguishing black cubic-meter integers from red liter decimal counters to prevent 1000× unit-scaling errors in automated municipal water billing.
 
+---
+
+### 15. In-Plane Rotation Estimation via OpenCV Template Matching
+
+**Citation (APA 7th):**  
+Alves, T. S., Costa, J. B., Dutra, Y. B., Melo, T. E., Printes, A. L., & Torné, I. G. (2026). Robust battery rotation estimation for industrial robotics using OpenCV and template matching. In Y. Iano, O. Saotome, R. Arthur, G. H. C. Cabrera, M. Z. Vizuete, & K. K. Patel (Eds.), *Proceedings of the 11th Brazilian Technology Symposium (BTSym'25)* (pp. 51–60). Springer Nature Switzerland. https://doi.org/10.1007/978-3-032-24262-4_6
+
+- **Quality Check:** Peer-reviewed conference proceedings (BTSym / Springer SIST series), Publisher: Springer Nature Switzerland.
+- **Relevance to System:** Source of the in-plane rotation and deskew stage implemented in `rotation.py`. The paper segments an object by HSV mask, locates its blob centre through Canny + `findContours` + `contourArea`, crops tightly to avoid wasted computation, then rotates a candidate template through an angle range and keeps the angle with the highest `cv2.matchTemplate` correlation (`TM_CCORR`), shrinking the template beforehand to limit the empty wedges that rotation creates in the corners. It reports 77.1 % of samples within a 2.5° error over a 0–45° range, with the worst stability at low angles (0–10°) where neighbouring correlation coefficients are nearly equal — a caution we carry into our own accuracy claims.
+- **Deviations in our adaptation:** The paper's object is a circular CR2450 battery, which carries no intrinsic orientation cue, so a template is mandatory. A row of meter digits *does* carry that cue, so the default estimator fits a line through the detected digit boxes and requires no reference asset; the template search is retained as an optional path (`OCR_ROTATION_TEMPLATE_PATH`). We additionally normalise the correlation by the rotated template's L2 norm, because raw `TM_CCORR` is not amplitude-normalised and therefore rewards angles that merely retain more in-frame pixels, and we use `BORDER_REPLICATE` when deskewing to remove the dark corner wedges the paper itself reports.
+
 

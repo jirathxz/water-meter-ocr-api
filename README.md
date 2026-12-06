@@ -77,10 +77,13 @@ launches either or both on Windows.
                         │  YOLO26 (NMS-free)                          │
                         │                                             │
                         │  1. detect digit / half / red boxes         │
-                        │  2. cluster boxes into reel slots (IoM)     │
-                        │  3. resolve rolling half-digits             │
-                        │  4. dual-colour-space m³ / litre split      │
-                        │  5. orientation + reading assembly          │
+                        │     └ internally: IoM slot clustering,      │
+                        │       rolling half-digit resolution,        │
+                        │       m³ / litre colour split               │
+                        │  2. estimate in-plane tilt; if significant, │
+                        │     deskew the ROI and re-detect, keeping   │
+                        │     the stronger of the two passes          │
+                        │  3. orientation + reading assembly          │
                         │                                             │
                         │  reject → NO_DIGITS_DETECTED                │
                         └────────────────────┬────────────────────────┘
@@ -140,6 +143,26 @@ Detections then pass through three resolution stages:
 Finally, decimal dials are capped at 3 (residential meters) and `raw_reading`, `numeric_value`,
 `cubic_meters`, and `liters_part` are assembled.
 
+#### In-plane rotation correction
+
+Slot clustering assumes the digit row is aligned with an image axis, so even a few degrees of tilt merges or
+duplicates reel slots and changes the digit count. Before a reading is accepted, the pipeline estimates the
+counter's in-plane tilt, deskews it, and re-runs detection:
+
+1. **Detect** on the ROI as usual.
+2. **Estimate the tilt.** If three or more digit boxes were found, a line is fitted through their centres and
+   the levelling angle is derived from its slope. Otherwise the estimator falls back to a projection-profile
+   search, which needs no detections at all, and an optional template-matching path is used when
+   `OCR_ROTATION_TEMPLATE_PATH` is set.
+3. **Deskew and re-detect** only when the correction exceeds `OCR_ROTATION_MIN_ANGLE`, so level images are
+   never resampled. Of the two passes, the one with **more digits** wins; on a tie, the **higher mean
+   confidence** wins; on a further tie, the first pass is kept. The applied angle and method are reported in
+   every successful response as `rotation_angle` and `rotation_method`.
+
+The angle convention is fixed: `rotation_angle` is the **correction** applied, positive counter-clockwise. The
+technique is adapted from Alves et al. (2026), with two deliberate changes described in
+[Algorithm Notes](#rotation-estimation).
+
 ---
 
 ## Tech Stack
@@ -148,13 +171,13 @@ Finally, decimal dials are capped at 3 (residential meters) and `raw_reading`, `
 |---|---|---|
 | Stage 1 model | SigLIP 2 (`transformers`, `torch`) | Zero-shot meter verification |
 | Stage 2 model | YOLO26 (`ultralytics`) | NMS-free digit detection |
-| Colour analysis | OpenCV, NumPy | HSV + CIELAB segmentation |
+| Colour analysis | OpenCV, NumPy | HSV + CIELAB segmentation, rotation estimation, deskew |
 | Image I/O | Pillow | Decode, EXIF auto-orient |
 | Async API | FastAPI + Uvicorn | Inference offloaded via `asyncio.to_thread` |
 | Web UI / adapter | Flask + Jinja2 | Test bench at `/` |
 | Contracts | Pydantic v2 | Request/response schemas |
 | Packaging | `uv`, Hatchling | Locked, reproducible installs |
-| Tests | pytest, pytest-asyncio | 20 unit + integration tests |
+| Tests | pytest, pytest-asyncio | 48 unit + integration tests |
 
 ---
 
@@ -169,16 +192,20 @@ Finally, decimal dials are capped at 3 (residential meters) and `raw_reading`, `
 │   ├── stage1_filter.py       # SigLIP 2 gatekeeper + quality heuristics
 │   ├── stage2_yolo.py         # YOLO26 detection, slot clustering, reading assembly
 │   ├── color_separator.py     # OIML R 49-1 black/red dial separation
+│   ├── rotation.py            # In-plane tilt estimation + deskew
 │   ├── pipeline.py            # WaterMeterPipeline — orchestration + error mapping
 │   ├── api_fastapi.py         # FastAPI app factory (multipart + base64 endpoints)
 │   ├── api_flask.py           # Flask app factory (web UI + API)
 │   └── templates/index.html   # White-theme web test bench
-├── tests/                     # 9 test modules, 20 tests
+├── tests/                     # 10 test modules, 48 tests
 ├── docs/superpowers/plans/    # Design & implementation plan
+├── docs/superpowers/specs/    # Design documents
 ├── weights/                   # Model weights (gitignored)
 ├── dataset/                   # Benchmark images + labels (gitignored)
 ├── validate_dataset.py        # Benchmark harness → validation_report.json
+├── validate_rotation.py       # Rotation ablation harness → rotation_ablation_report.json
 ├── validation_report.json     # Last recorded benchmark results
+├── rotation_ablation_report.json  # Last recorded rotation ablation
 ├── run.bat                    # Windows all-in-one launcher
 ├── pyproject.toml             # Dependencies and pytest config
 ├── uv.lock                    # Locked dependency graph
@@ -325,7 +352,9 @@ curl -X POST "http://localhost:8000/api/v1/ocr/water-meter/base64" \
       { "digit": "8", "confidence": 0.91, "bbox": [245, 125, 270, 175], "is_decimal": true,  "is_half_digit": false, "dial_color": "red",   "redness_score": 0.88 },
       { "digit": "5", "confidence": 0.89, "bbox": [275, 125, 300, 175], "is_decimal": true,  "is_half_digit": false, "dial_color": "red",   "redness_score": 0.91 }
     ],
-    "latency_ms": 38.4
+    "latency_ms": 38.4,
+    "rotation_angle": -3.5,
+    "rotation_method": "detections"
   },
   "error": null,
   "error_code": null
@@ -367,6 +396,15 @@ All settings use the `OCR_` environment prefix and can be supplied via environme
 | `OCR_YOLO_MODEL_PATH` | `weights/Digit-Analog.pt` *(if present, else `models/yolo26_water_meter_digits.pt`)* | Stage 2 weights |
 | `OCR_DIGIT_CONFIDENCE_THRESHOLD` | `0.40` | Detection confidence threshold for digits |
 | `OCR_IOU_THRESHOLD` | `0.50` | IoU threshold for overlapping boxes |
+| `OCR_ROTATION_ENABLED` | `true` | Enable in-plane rotation correction |
+| `OCR_ROTATION_METHOD` | `auto` | `auto`, `detections`, `projection`, or `template` |
+| `OCR_ROTATION_MAX_ANGLE` | `15.0` | Largest correction searched, in degrees |
+| `OCR_ROTATION_COARSE_STEP` | `2.0` | Coarse search step, in degrees |
+| `OCR_ROTATION_FINE_STEP` | `0.5` | Fine refinement step, in degrees |
+| `OCR_ROTATION_MIN_ANGLE` | `0.5` | Corrections below this are ignored (no resampling) |
+| `OCR_ROTATION_TEMPLATE_PATH` | *(none)* | Optional reference template for the template-matching path |
+| `OCR_ROTATION_TEMPLATE_SCALE` | `0.55` | Template shrink factor before rotation |
+| `OCR_ROTATION_MAX_SIDE` | `480` | Longest side used during the projection search |
 | `OCR_MAX_UPLOAD_SIZE_MB` | `15` | Maximum upload size in megabytes |
 | `OCR_HOST` | `0.0.0.0` | Bind address |
 | `OCR_PORT` | `8000` | Default FastAPI port |
@@ -410,6 +448,40 @@ Reproduce with:
 uv run python validate_dataset.py
 ```
 
+### Effect of rotation correction (ablation)
+
+Measured by `validate_rotation.py` over 40 real dataset photos at three synthetic tilts (120 evaluations),
+comparing the same detector with and without the rotation stage. Recorded in
+[rotation_ablation_report.json](rotation_ablation_report.json).
+
+| Tilt | Exact match | Within ±0.05 m³ | CRR |
+|---|---|---|---|
+| 0° | 92.5 % → 92.5 % | 95.0 % → **97.5 %** | 98.27 % → **98.70 %** |
+| −8° | 85.0 % → **87.5 %** | 95.0 % → 95.0 % | 96.97 % → **97.84 %** |
+| +8° | 82.5 % → **90.0 %** | 90.0 % → **95.0 %** | 94.37 % → **98.27 %** |
+| **Overall** | **86.67 % → 90.00 %** | **93.33 % → 95.83 %** | **96.54 % → 98.27 %** |
+
+**+3.33 points** exact match, **+2.50 points** within tolerance, and **+1.73 points** CRR across the sample. The
+gain scales with tilt (+7.5 points exact at +8°), and at 0° the exact-match rate is **unchanged** — the
+correction does not trade away the already-level case (its small close-match and CRR gains there come from
+dataset photos that were themselves slightly tilted). 46 of 120 evaluations applied a correction; the remainder
+were below the deadzone or the retry did not beat the first pass.
+
+Two honest caveats: this is a 40-image sample, so treat the deltas as indicative rather than precise; and the
+tilt is applied synthetically, which is cleaner than a real off-axis photograph.
+
+**Cost.** The correction is not free. On the same ablation, median latency rises from **215.6 ms to 456.4 ms**
+per image (mean 252.5 ms → 494.8 ms, p90 327.1 ms → 667.3 ms), because a corrected counter is decoded twice.
+The cost is paid only when a tilt is detected and accepted; `OCR_ROTATION_ENABLED=false` restores the
+single-pass behaviour. In production the rotation runs on the Stage 1 ROI crop rather than the full frame, so
+the absolute overhead there is lower than these full-image figures.
+
+Reproduce with:
+
+```bash
+uv run python validate_rotation.py --sample 40 --angles 0,-8,8
+```
+
 ---
 
 ## Testing
@@ -418,10 +490,14 @@ uv run python validate_dataset.py
 uv run pytest tests/ -v
 ```
 
-The suite covers 20 tests across 9 modules — unit tests for the colour separator, Stage 1 filter, Stage 2
-detector, schemas, and config, plus API contract tests for both frameworks and an end-to-end integration test.
-Model-backed paths are exercised through the injectable dummy mode, so the suite runs in CI without weights or
-a GPU.
+The suite covers 48 tests across 10 modules — unit tests for the colour separator, rotation estimator, Stage 1
+filter, Stage 2 detector, schemas, and config, plus API contract tests for both frameworks and an end-to-end
+integration test. Rotation tests build synthetic tilted digit rows, so the estimator is verified without model
+weights. Model-backed paths are exercised through the injectable dummy mode, so the suite runs in CI without
+weights or a GPU.
+
+The rotation feature's effect on real accuracy is measured separately by `validate_rotation.py`, which tilts
+real dataset photos by a known angle and reports the before/after difference.
 
 ---
 
@@ -458,6 +534,39 @@ dials, scoring each candidate split by label agreement plus the redness gap.
 
 Each digit also receives a normalised `redness_score` in `[0, 1]` for downstream inspection.
 
+### Rotation estimation
+
+Adapted from Alves et al. (2026), who estimate a battery's rotation by rotating a template through an angle
+range and keeping the best `cv2.matchTemplate` correlation. Two things about their setting shape our design:
+their target is a **circle**, which carries no intrinsic orientation cue and therefore *requires* a template;
+and their reported accuracy is **77.1 % of samples within 2.5°**, worst at low angles, because the correlation
+coefficients of neighbouring angles are nearly equal.
+
+A row of meter digits *does* carry an orientation cue, so the default estimator fits a line through the
+detected box centres and needs no reference asset:
+
+```
+slope m of (centre_y vs centre_x)  ->  correction = atan(m)          # horizontal counters
+slope m of (centre_x vs centre_y)  ->  correction = -atan(m)         # vertical counters
+```
+
+When fewer than three boxes are found, a **projection-profile** search takes over: the ROI is binarised with
+Otsu, rotated over a coarse-to-fine angle grid, and the angle whose row-projection is sharpest (largest sum of
+squared adjacent differences) wins. The profile is normalised by total ink so that rotating ink out of frame
+does not by itself change the score. The **template path** mirrors the paper directly and is used only when
+`OCR_ROTATION_TEMPLATE_PATH` is set.
+
+Three deliberate deviations from the paper, each recorded in the design document:
+
+1. **Normalised correlation.** Raw `TM_CCORR` is not amplitude-normalised, and rotating a template changes how
+   much of it stays in frame, so the raw score rewards angles that merely retain more pixels. We divide by the
+   rotated template's L2 norm to make the angles comparable.
+2. **`BORDER_REPLICATE` when deskewing**, instead of black fill, which removes the dark corner wedges the paper
+   reports in its own figures.
+3. **Coarse-to-fine search over ±15°** rather than a full sweep, so a search costs ~25 evaluations instead of
+   61+. The paper reports up to 4.5 s per part. Our measured cost is still real, though: the correction roughly
+   doubles latency, because a corrected counter is decoded twice — see the ablation below.
+
 ---
 
 ## Limitations
@@ -471,8 +580,14 @@ Known and deliberate, stated plainly:
   conventional framing and will not survive unusual crops or extreme angles.
 - **Fixed 3-dial litre assumption.** Meters with a different number of decimal dials need
   `OCR_*` tuning or a code change.
-- **No perspective correction.** Severely tilted photographs rely on the orientation-reversal heuristic rather
-  than a homography.
+- **Rotation is corrected; perspective is not.** In-plane tilt is now estimated and removed before decoding, but
+  a meter photographed at a steep *oblique* angle (keystoned) is still not rectified — that needs a homography.
+- **Rotation accuracy is bounded.** The source technique reports 77.1 % of samples within 2.5° and is weakest at
+  low angles where neighbouring correlation scores are nearly equal. Sub-degree precision is not claimed, and
+  the estimator inherits the paper's sensitivity to scale and lighting.
+- **Rotation roughly doubles latency** when it triggers, because the counter is decoded twice. It is on by
+  default because it buys accuracy on tilted input; turn it off with `OCR_ROTATION_ENABLED=false` when
+  throughput matters more than robustness.
 - **Serial numbers and other printed digits** are only filtered by the outlier heuristic, not by a dedicated
   classifier.
 - **Latency measured on CPU.** The 213.9 ms figure is single-image CPU inference, not a throughput benchmark.
@@ -481,6 +596,7 @@ Known and deliberate, stated plainly:
 
 ## Roadmap
 
+- [x] In-plane rotation estimation and deskew, adapted from Alves et al. (2026)
 - [ ] Learning-based ROI grounding (replace the central-band heuristic with SigLIP 2 patch grounding or a
       lightweight detector)
 - [ ] Digit-count-aware decoding to eliminate the truncated-reading failure mode
@@ -502,6 +618,10 @@ lives in [apa7.md](apa7.md).
 - Google Research — **SigLIP 2**: multilingual vision-language encoders with improved semantic understanding
   and dense features. [`google/siglip2-base-patch16-224`](https://huggingface.co/google/siglip2-base-patch16-224)
 - Ultralytics — **YOLO26**: NMS-free end-to-end real-time object detection.
+- **Alves, T. S., Costa, J. B., Dutra, Y. B., Melo, T. E., Printes, A. L., & Torné, I. G. (2026).** Robust
+  battery rotation estimation for industrial robotics using OpenCV and template matching. In Y. Iano et al.
+  (Eds.), *Proceedings of the 11th Brazilian Technology Symposium (BTSym'25)* (pp. 51–60). Springer Nature
+  Switzerland. https://doi.org/10.1007/978-3-032-24262-4_6 — source of the rotation estimation and deskew stage.
 - Liao et al. (2019); Martinelli et al. (2023) — rolling-drum digit resolution via spatial clustering and
   confidence arbitration.
 - Rodriguez et al. (2014) — dual-range HSV red-hue thresholding.

@@ -9,3 +9,6 @@ build/
 weights/*.pt
 dataset/
 
+# Local reference material: copyrighted papers, not redistributable.
+APA7/
+

@@ -1,4 +1,6 @@
 import os
+from typing import Optional
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +22,21 @@ class Settings(BaseSettings):
     )
     digit_confidence_threshold: float = 0.40
     iou_threshold: float = 0.50
+
+    # In-plane rotation deskew (technique adapted from Alves et al., 2026)
+    rotation_enabled: bool = True
+    # "auto" | "detections" | "projection" | "template"
+    rotation_method: str = "auto"
+    rotation_max_angle: float = 15.0
+    rotation_coarse_step: float = 2.0
+    rotation_fine_step: float = 0.5
+    # Corrections smaller than this are ignored, so level images are never resampled.
+    rotation_min_angle: float = 0.5
+    rotation_template_path: Optional[str] = None
+    # The source paper shrinks its template by 45% before rotating it, to limit the
+    # empty wedges rotation creates in the corners.
+    rotation_template_scale: float = 0.55
+    rotation_max_side: int = 480
 
     # API configuration
     max_upload_size_mb: int = 15

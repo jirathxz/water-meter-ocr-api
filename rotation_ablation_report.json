@@ -1,0 +1,99 @@
+{
+  "per_tilt": {
+    "+0.0": {
+      "baseline": {
+        "exact": 37,
+        "close": 38,
+        "matched": 227,
+        "total_digits": 231,
+        "tested": 40,
+        "exact_pct": 92.5,
+        "close_pct": 95.0,
+        "crr_pct": 98.27
+      },
+      "corrected": {
+        "exact": 37,
+        "close": 39,
+        "matched": 228,
+        "total_digits": 231,
+        "tested": 40,
+        "exact_pct": 92.5,
+        "close_pct": 97.5,
+        "crr_pct": 98.7
+      },
+      "mean_applied_angle": 0.95
+    },
+    "-8.0": {
+      "baseline": {
+        "exact": 34,
+        "close": 38,
+        "matched": 224,
+        "total_digits": 231,
+        "tested": 40,
+        "exact_pct": 85.0,
+        "close_pct": 95.0,
+        "crr_pct": 96.97
+      },
+      "corrected": {
+        "exact": 35,
+        "close": 38,
+        "matched": 226,
+        "total_digits": 231,
+        "tested": 40,
+        "exact_pct": 87.5,
+        "close_pct": 95.0,
+        "crr_pct": 97.84
+      },
+      "mean_applied_angle": 7.59
+    },
+    "+8.0": {
+      "baseline": {
+        "exact": 33,
+        "close": 36,
+        "matched": 218,
+        "total_digits": 231,
+        "tested": 40,
+        "exact_pct": 82.5,
+        "close_pct": 90.0,
+        "crr_pct": 94.37
+      },
+      "corrected": {
+        "exact": 36,
+        "close": 38,
+        "matched": 227,
+        "total_digits": 231,
+        "tested": 40,
+        "exact_pct": 90.0,
+        "close_pct": 95.0,
+        "crr_pct": 98.27
+      },
+      "mean_applied_angle": -8.63
+    }
+  },
+  "overall": {
+    "baseline": {
+      "tested": 120,
+      "exact_pct": 86.67,
+      "close_pct": 93.33,
+      "crr_pct": 96.54,
+      "latency_ms": {
+        "mean": 252.4985,
+        "median": 215.562,
+        "p90": 327.1459
+      }
+    },
+    "corrected": {
+      "tested": 120,
+      "exact_pct": 90.0,
+      "close_pct": 95.83,
+      "crr_pct": 98.27,
+      "latency_ms": {
+        "mean": 494.8188,
+        "median": 456.4289,
+        "p90": 667.3383
+      }
+    }
+  },
+  "corrections_applied": 46,
+  "mean_applied_angle": 1.05
+}

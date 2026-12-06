@@ -61,6 +61,14 @@ class MeterReadingResult(BaseModel):
     confidence: float = Field(..., ge=0.0, le=1.0, description="Average confidence score across all digits")
     digits: List[DigitDetection] = Field(default_factory=list, description="Ordered detected digits from left to right")
     latency_ms: float = Field(..., description="Total pipeline latency in milliseconds")
+    rotation_angle: float = Field(
+        default=0.0,
+        description="In-plane correction applied before decoding, in degrees (positive = counter-clockwise)",
+    )
+    rotation_method: str = Field(
+        default="none",
+        description="How the correction was estimated: 'detections', 'projection', 'template', or 'none'",
+    )
 
 
 class OCRResponse(BaseModel):
