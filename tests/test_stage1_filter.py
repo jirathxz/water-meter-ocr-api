@@ -1,6 +1,6 @@
 from PIL import Image
 import numpy as np
-from water_meter_ocr.stage1_filter import Stage1Filter
+from water_meter_ocr.stage1_filter import Stage1Filter, resolve_torch_device
 from water_meter_ocr.config import Settings
 
 
@@ -36,3 +36,22 @@ def test_stage1_filter_rejects_severe_blur():
     filter_stage = Stage1Filter(use_dummy=True)
     result = filter_stage.verify_and_locate(blurred_img)
     assert not result.is_valid_meter
+
+
+def test_resolve_torch_device_honours_explicit_cpu():
+    assert resolve_torch_device("cpu") == "cpu"
+
+
+def test_resolve_torch_device_auto_picks_an_available_device():
+    assert resolve_torch_device("auto") in {"cpu", "cuda"}
+
+
+def test_resolve_torch_device_degrades_a_cuda_request_without_a_gpu():
+    import torch
+
+    expected = "cuda" if torch.cuda.is_available() else "cpu"
+    assert resolve_torch_device("cuda") == expected
+
+
+def test_stage1_settings_expose_device_preference_default():
+    assert Settings().siglip_device == "auto"

@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     # Stage 1: SigLIP 2 gatekeeper settings
     siglip_model_id: str = "google/siglip2-base-patch16-224"
+    # "auto" uses CUDA when available; a "cuda" request degrades to CPU if there is no GPU.
+    siglip_device: str = "auto"
     min_meter_probability: float = 0.50
 
     # Stage 2: YOLO26 digit detection settings

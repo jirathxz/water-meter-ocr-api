@@ -6,6 +6,25 @@ from water_meter_ocr.config import Settings
 from water_meter_ocr.schemas import Stage1Result
 
 
+def resolve_torch_device(preference: str = "auto") -> str:
+    """Resolve a torch device string, degrading to CPU when no GPU is present.
+
+    A "cuda" request without an available GPU must not crash inference, so it
+    falls back to CPU rather than raising.
+    """
+    preference = (preference or "auto").strip().lower()
+    try:
+        import torch
+    except Exception:
+        return "cpu"
+
+    if preference == "cpu":
+        return "cpu"
+    if preference.startswith("cuda"):
+        return preference if torch.cuda.is_available() else "cpu"
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
 class Stage1Filter:
     """Stage 1: Validates that the input image is a readable water meter
 
@@ -18,6 +37,7 @@ class Stage1Filter:
         self._dummy_probability: Optional[float] = None
         self._model = None
         self._processor = None
+        self.device = "cpu"
 
         if not self.use_dummy:
             self._load_siglip2()
@@ -28,6 +48,16 @@ class Stage1Filter:
             from transformers import AutoModel, AutoProcessor
             self._processor = AutoProcessor.from_pretrained(self.settings.siglip_model_id)
             self._model = AutoModel.from_pretrained(self.settings.siglip_model_id)
+            # Place the encoder on the GPU when one is available. Without this the
+            # model stays on CPU even on a GPU host, which made Stage 1 dominate the
+            # cost of the whole pipeline.
+            resolved = resolve_torch_device(self.settings.siglip_device)
+            try:
+                self._model = self._model.to(resolved)
+                self.device = resolved
+            except Exception:
+                # A failed transfer leaves the CPU model in place.
+                self.device = "cpu"
             self._model.eval()
         except Exception:
             # Fall back to lightweight heuristic mode if weights/internet not present
@@ -115,6 +145,7 @@ class Stage1Filter:
                 padding="max_length",
                 return_tensors="pt",
             )
+            inputs = {key: value.to(self.device) for key, value in inputs.items()}
             with torch.no_grad():
                 outputs = self._model(**inputs)
                 logits_per_image = outputs.logits_per_image

@@ -112,6 +112,11 @@ Three cheap checks run **before** the transformer, so obviously unusable images 
 The stage **fails closed**: any unexpected inference error returns `is_valid_meter=False` rather than letting an
 unverified image through to the detector.
 
+The encoder is placed on the GPU when one is available (`OCR_SIGLIP_DEVICE`, default `auto`). That is worth
+stating explicitly because it was originally missing, which left Stage 1 running on the CPU even on GPU hosts
+and made it the slowest part of the pipeline — see the
+[GPU benchmark](#gpu-benchmark-on-modal-tesla-t4).
+
 > **Note on ROI:** the counter region is currently located by a heuristic central-band estimate (15–85 % width,
 > 30–65 % height), which matches the layout of standard residential meters. It is *not* a learned grounding
 > output. See [Roadmap](#roadmap).
@@ -177,7 +182,7 @@ technique is adapted from Alves et al. (2026), with two deliberate changes descr
 | Web UI / adapter | Flask + Jinja2 | Test bench at `/` |
 | Contracts | Pydantic v2 | Request/response schemas |
 | Packaging | `uv`, Hatchling | Locked, reproducible installs |
-| Tests | pytest, pytest-asyncio | 48 unit + integration tests |
+| Tests | pytest, pytest-asyncio | 52 unit + integration tests |
 
 ---
 
@@ -204,6 +209,8 @@ technique is adapted from Alves et al. (2026), with two deliberate changes descr
 ├── dataset/                   # Benchmark images + labels (gitignored)
 ├── validate_dataset.py        # Benchmark harness → validation_report.json
 ├── validate_rotation.py       # Rotation ablation harness → rotation_ablation_report.json
+├── modal_app.py               # GPU benchmark on Modal (speed + accuracy)
+├── modal_benchmark_report.json    # Last recorded Modal benchmark
 ├── validation_report.json     # Last recorded benchmark results
 ├── rotation_ablation_report.json  # Last recorded rotation ablation
 ├── run.bat                    # Windows all-in-one launcher
@@ -393,6 +400,7 @@ All settings use the `OCR_` environment prefix and can be supplied via environme
 |---|---|---|
 | `OCR_SIGLIP_MODEL_ID` | `google/siglip2-base-patch16-224` | Hugging Face repository for the Stage 1 model |
 | `OCR_MIN_METER_PROBABILITY` | `0.50` | Minimum probability required to pass Stage 1 |
+| `OCR_SIGLIP_DEVICE` | `auto` | Encoder placement: `auto` (CUDA when available), `cpu`, or `cuda` |
 | `OCR_YOLO_MODEL_PATH` | `weights/Digit-Analog.pt` *(if present, else `models/yolo26_water_meter_digits.pt`)* | Stage 2 weights |
 | `OCR_DIGIT_CONFIDENCE_THRESHOLD` | `0.40` | Detection confidence threshold for digits |
 | `OCR_IOU_THRESHOLD` | `0.50` | IoU threshold for overlapping boxes |
@@ -482,6 +490,56 @@ Reproduce with:
 uv run python validate_rotation.py --sample 40 --angles 0,-8,8
 ```
 
+### GPU benchmark on Modal (Tesla T4)
+
+Run on a Modal T4 by `modal_app.py`, over the same 100-image sample. Recorded in
+[modal_benchmark_report.json](modal_benchmark_report.json).
+
+**Speed per image:**
+
+| Path | CPU (local) | Tesla T4 | Speedup |
+|---|---|---|---|
+| Stage 2 detection only | 213.9 ms | **28.7 ms** | 7.5× |
+| Stage 2 + rotation | 456.4 ms | **36.1 ms** | 12.6× |
+| Full pipeline (SigLIP 2 + YOLO26 + rotation) | — | **91.7 ms** | — |
+
+**Accuracy is unchanged by the GPU.** Stage 2 on the T4 reproduced the committed CPU benchmark *exactly*: 82.0 %
+exact, 91.0 % within tolerance, 94.94 % CRR. Moving to a GPU is a speed change, not an accuracy change. The
+rotation stage also helps on this sample: 82.0 % → **85.0 %** exact and 91.0 % → **93.0 %** within tolerance,
+with 39 of 100 images corrected.
+
+#### The first cloud run found a real bug
+
+The initial Modal run showed the full pipeline taking **~1 second per image** — far worse than Stage 2 alone
+would suggest. Cause: `stage1_filter.py` built the SigLIP 2 model and never moved it off the CPU, so Stage 1
+ran on the CPU even on a GPU host and dominated the pipeline. Device placement (`OCR_SIGLIP_DEVICE`) fixed it;
+the benchmark now runs both placements on the same T4 as a controlled A/B:
+
+| Stage 1 encoder | Mean | Median | p95 | Success rate | Failures |
+|---|---|---|---|---|---|
+| CPU (before) | 891.1 ms | 902.9 ms | 933.1 ms | 73.33 % | 8 × `STAGE1_VERIFICATION_FAILED` |
+| CUDA (after) | **91.7 ms** | **103.8 ms** | **112.4 ms** | 73.33 % | 8 × `STAGE1_VERIFICATION_FAILED` |
+
+**9.7× faster with an identical success rate and an identical failure set** — the change moves placement only,
+it does not alter behaviour.
+
+#### A finding worth acting on: Stage 1 recall is the bottleneck
+
+Every failure in the full-pipeline run (8 of 30, 26.7 %) was `STAGE1_VERIFICATION_FAILED`: the SigLIP 2
+zero-shot gate rejected **genuine** meter photos. Stage 2 reads those same images at 82 % exact match, so the
+accuracy lost here is lost at the gate, not in the detector. Lowering `OCR_MIN_METER_PROBABILITY` would recover
+recall at the cost of letting more junk through — worth tuning against a labelled accept/reject set.
+
+Reproduce with:
+
+```bash
+uv run --with modal python -m modal run modal_app.py --sample 100 --pipeline-sample 30
+```
+
+The GPU is chosen by `$env:BENCH_GPU` (default `T4`). The app builds its own CUDA image, caches the SigLIP 2
+weights in a Modal Volume, and uploads a 100-image bundle plus the detector weights. Requires a Modal account
+and `modal token new`; note that GPU time is billed to that account.
+
 ---
 
 ## Testing
@@ -490,11 +548,11 @@ uv run python validate_rotation.py --sample 40 --angles 0,-8,8
 uv run pytest tests/ -v
 ```
 
-The suite covers 48 tests across 10 modules — unit tests for the colour separator, rotation estimator, Stage 1
-filter, Stage 2 detector, schemas, and config, plus API contract tests for both frameworks and an end-to-end
-integration test. Rotation tests build synthetic tilted digit rows, so the estimator is verified without model
-weights. Model-backed paths are exercised through the injectable dummy mode, so the suite runs in CI without
-weights or a GPU.
+The suite covers 52 tests across 10 modules — unit tests for the colour separator, rotation estimator, Stage 1
+filter (including device selection), Stage 2 detector, schemas, and config, plus API contract tests for both
+frameworks and an end-to-end integration test. Rotation tests build synthetic tilted digit rows, so the
+estimator is verified without model weights. Model-backed paths are exercised through the injectable dummy
+mode, so the suite runs in CI without weights or a GPU.
 
 The rotation feature's effect on real accuracy is measured separately by `validate_rotation.py`, which tilts
 real dataset photos by a known angle and reports the before/after difference.
@@ -588,6 +646,9 @@ Known and deliberate, stated plainly:
 - **Rotation roughly doubles latency** when it triggers, because the counter is decoded twice. It is on by
   default because it buys accuracy on tilted input; turn it off with `OCR_ROTATION_ENABLED=false` when
   throughput matters more than robustness.
+- **Stage 1 recall is the accuracy bottleneck.** On the GPU benchmark every full-pipeline failure was the
+  SigLIP 2 gate rejecting a *genuine* meter photo — images Stage 2 then reads at 82 % exact match. The
+  `OCR_MIN_METER_PROBABILITY` default of 0.50 has not been tuned against a labelled accept/reject set.
 - **Serial numbers and other printed digits** are only filtered by the outlier heuristic, not by a dedicated
   classifier.
 - **Latency measured on CPU.** The 213.9 ms figure is single-image CPU inference, not a throughput benchmark.

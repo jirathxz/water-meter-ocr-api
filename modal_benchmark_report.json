@@ -1,0 +1,69 @@
+{
+  "gpu": "T4",
+  "device": "Tesla T4",
+  "wall_time_sec": 72.2,
+  "stage2": {
+    "device": "Tesla T4",
+    "torch": "2.15.0+cu132",
+    "cuda": "13.2",
+    "images": 100,
+    "stage2_baseline": {
+      "tested": 100,
+      "exact_pct": 82.0,
+      "close_pct": 91.0,
+      "crr_pct": 94.94,
+      "latency_ms": {
+        "mean": 28.74,
+        "median": 26.82,
+        "p95": 39.61,
+        "min": 24.26
+      }
+    },
+    "stage2_rotation": {
+      "tested": 100,
+      "exact_pct": 85.0,
+      "close_pct": 93.0,
+      "crr_pct": 95.11,
+      "latency_ms": {
+        "mean": 36.1,
+        "median": 36.67,
+        "p95": 45.69,
+        "min": 0.2
+      },
+      "corrections_applied": 39,
+      "mean_applied_angle": 1.29
+    }
+  },
+  "full_pipeline_siglip_cpu": {
+    "device": "Tesla T4",
+    "requested_siglip_device": "cpu",
+    "resolved_siglip_device": "cpu",
+    "images": 30,
+    "success_pct": 73.33,
+    "failures": {
+      "STAGE1_VERIFICATION_FAILED": 8
+    },
+    "latency_ms": {
+      "mean": 891.07,
+      "median": 902.93,
+      "p95": 933.05,
+      "min": 825.32
+    }
+  },
+  "full_pipeline_siglip_gpu": {
+    "device": "Tesla T4",
+    "requested_siglip_device": "auto",
+    "resolved_siglip_device": "cuda",
+    "images": 30,
+    "success_pct": 73.33,
+    "failures": {
+      "STAGE1_VERIFICATION_FAILED": 8
+    },
+    "latency_ms": {
+      "mean": 91.72,
+      "median": 103.75,
+      "p95": 112.39,
+      "min": 55.51
+    }
+  }
+}
