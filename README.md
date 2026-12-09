@@ -317,6 +317,8 @@ uv run pytest tests/ -v
 A React dashboard reads the telemetry this API records, served by the same FastAPI process at
 **`/dashboard/`** — there is no second service to run.
 
+![Observability dashboard](docs/dashboard.png)
+
 **Runtime needs Python only.** The built assets are committed under
 `src/water_meter_ocr/static/dashboard/`, so a fresh clone serves the dashboard without Node installed.
 
