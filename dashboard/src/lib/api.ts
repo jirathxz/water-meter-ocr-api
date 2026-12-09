@@ -21,6 +21,7 @@ export type Summary = {
   latency_ms: { p50: number; p95: number; p99: number; mean: number; max: number };
   ocr_latency_ms: { p50: number; p95: number; p99: number };
   env?: string;
+  auth?: { require_api_key: boolean; admin_enabled: boolean };
   slo: {
     availability_target: number;
     availability_observed: number;
@@ -85,6 +86,56 @@ export type TraceDetail = TraceItem & {
   env: string;
 };
 
+export type DeviceRow = {
+  id: string;
+  name: string;
+  location: string;
+  key_prefix: string;
+  key_masked: string;
+  revoked: boolean;
+  created_at_ms: number;
+  requests: number;
+  error_rate: number;
+  rejection_rate: number;
+  p95: number;
+  last_seen_ms: number | null;
+  online: boolean;
+};
+
+export type DeviceList = {
+  items: DeviceRow[];
+  online_window_seconds: number;
+  require_api_key: boolean;
+  admin_enabled: boolean;
+};
+
+export type OcrDigit = {
+  digit: string;
+  confidence: number;
+  bbox: number[];
+  is_decimal: boolean;
+  is_half_digit: boolean;
+  dial_color: string;
+  redness_score: number;
+};
+
+export type OcrResult = {
+  success: boolean;
+  data: {
+    raw_reading: string;
+    numeric_value: number;
+    cubic_meters: number | null;
+    liters_part: string | null;
+    confidence: number;
+    digits: OcrDigit[];
+    latency_ms: number;
+    rotation_angle: number;
+    rotation_method: string;
+  } | null;
+  error: string | null;
+  error_code: string | null;
+};
+
 type Query = Record<string, string | number | undefined>;
 
 export type Window = { sinceMs?: number; untilMs?: number };
@@ -104,6 +155,23 @@ async function getJson<T>(path: string, query: Query = {}): Promise<T> {
     throw new Error(`${path} responded ${response.status}`);
   }
   return (await response.json()) as T;
+}
+
+async function jsonFetch<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  const text = await response.text();
+  let payload: unknown = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const record = (payload ?? {}) as Record<string, unknown>;
+    const detail = record.detail ?? record.error ?? `HTTP ${response.status}`;
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return payload as T;
 }
 
 export const api = {
@@ -132,4 +200,37 @@ export const api = {
       until_ms: options.untilMs,
     }),
   trace: (traceId: string) => getJson<TraceDetail>(`/api/v1/telemetry/traces/${traceId}`),
+
+  devices: (range: RangeKey) => getJson<DeviceList>("/api/v1/devices", { range }),
+
+  createDevice: (name: string, location: string, adminToken: string) =>
+    jsonFetch<{ device: DeviceRow; api_key: string; notice: string }>("/api/v1/devices", {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Admin-Token": adminToken },
+      body: JSON.stringify({ name, location }),
+    }),
+
+  rotateDevice: (deviceId: string, adminToken: string) =>
+    jsonFetch<{ device: DeviceRow; api_key: string; notice: string }>(
+      `/api/v1/devices/${deviceId}/rotate`,
+      { method: "POST", headers: { "X-Admin-Token": adminToken } },
+    ),
+
+  deleteDevice: (deviceId: string, adminToken: string) =>
+    jsonFetch<{ deleted: boolean; device_id: string }>(`/api/v1/devices/${deviceId}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Token": adminToken },
+    }),
+
+  ocrUpload: (file: File, apiKey?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    const headers: Record<string, string> = {};
+    if (apiKey) headers["X-API-Key"] = apiKey;
+    return jsonFetch<OcrResult>("/api/v1/ocr/water-meter", {
+      method: "POST",
+      body: form,
+      headers,
+    });
+  },
 };

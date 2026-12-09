@@ -51,12 +51,23 @@ CREATE TABLE IF NOT EXISTS request_log (
     rotation_method TEXT    NOT NULL DEFAULT 'none',
     success         INTEGER NOT NULL DEFAULT 0,
     error_code      TEXT,
-    env             TEXT    NOT NULL DEFAULT 'dev'
+    env             TEXT    NOT NULL DEFAULT 'dev',
+    api_key_id      TEXT,
+    device_id       TEXT,
+    device_name     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_request_log_ts ON request_log (ts_ms);
 CREATE INDEX IF NOT EXISTS idx_request_log_path_ts ON request_log (path, ts_ms);
 CREATE INDEX IF NOT EXISTS idx_request_log_trace ON request_log (trace_id);
 """
+
+# Columns added after the first release. Applied with ALTER TABLE so an existing
+# database keeps its data instead of needing to be deleted.
+_LATE_COLUMNS = (
+    ("api_key_id", "TEXT"),
+    ("device_id", "TEXT"),
+    ("device_name", "TEXT"),
+)
 
 
 def status_class(status: int) -> str:
@@ -107,6 +118,9 @@ class RequestRecord:
     success: bool = False
     error_code: Optional[str] = None
     env: str = "dev"
+    api_key_id: Optional[str] = None
+    device_id: Optional[str] = None
+    device_name: Optional[str] = None
 
 
 class TelemetryStore:
@@ -132,7 +146,18 @@ class TelemetryStore:
             if self.db_path != ":memory:":
                 self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA busy_timeout=5000")
+            self._migrate()
             self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after the first release, keeping existing rows."""
+        present = {row[1] for row in self._conn.execute("PRAGMA table_info(request_log)")}
+        for column, declaration in _LATE_COLUMNS:
+            if column not in present:
+                self._conn.execute(f"ALTER TABLE request_log ADD COLUMN {column} {declaration}")
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_request_log_device_ts ON request_log (device_id, ts_ms)"
+        )
 
     def close(self) -> None:
         with self._lock:
@@ -149,11 +174,13 @@ class TelemetryStore:
                 INSERT INTO request_log (
                     ts_ms, trace_id, method, path, status, latency_ms,
                     stage1_ms, stage2_ms, rotation_ms, rotation_angle,
-                    rotation_method, success, error_code, env
+                    rotation_method, success, error_code, env,
+                    api_key_id, device_id, device_name
                 ) VALUES (
                     :ts_ms, :trace_id, :method, :path, :status, :latency_ms,
                     :stage1_ms, :stage2_ms, :rotation_ms, :rotation_angle,
-                    :rotation_method, :success, :error_code, :env
+                    :rotation_method, :success, :error_code, :env,
+                    :api_key_id, :device_id, :device_name
                 )
                 """,
                 payload,
@@ -367,6 +394,49 @@ class TelemetryStore:
             "exact": {str(code): count for code, count in sorted(exact.items())},
         }
 
+    def device_stats(self, since_ms: int, until_ms: Optional[int] = None) -> Dict[str, Dict[str, Any]]:
+        """Per-device traffic keyed by device_id, for the edge device view.
+
+        Only requests that authenticated with a device key appear here. Anonymous
+        traffic is deliberately not attributed to any device.
+        """
+        rows = self._rows(since_ms, until_ms)
+        grouped: Dict[str, Dict[str, Any]] = {}
+        for row in rows:
+            device_id = row["device_id"]
+            if not device_id:
+                continue
+            entry = grouped.setdefault(
+                device_id,
+                {
+                    "device_id": device_id,
+                    "device_name": row["device_name"],
+                    "requests": 0,
+                    "errors": 0,
+                    "rejections": 0,
+                    "latencies": [],
+                    "last_seen_ms": 0,
+                },
+            )
+            entry["requests"] += 1
+            if row["status"] >= 500:
+                entry["errors"] += 1
+            if row["status"] == 200 and not row["success"] and is_slo_path(row["path"]):
+                entry["rejections"] += 1
+            entry["latencies"].append(row["latency_ms"])
+            entry["last_seen_ms"] = max(entry["last_seen_ms"], row["ts_ms"])
+
+        result: Dict[str, Dict[str, Any]] = {}
+        for device_id, entry in grouped.items():
+            latencies = entry.pop("latencies")
+            requests = entry["requests"] or 1
+            entry["error_rate"] = round(entry["errors"] / requests, 4)
+            entry["rejection_rate"] = round(entry["rejections"] / requests, 4)
+            entry["p50"] = percentile(latencies, 0.50)
+            entry["p95"] = percentile(latencies, 0.95)
+            result[device_id] = entry
+        return result
+
     def traces(
         self,
         since_ms: int,
@@ -375,6 +445,7 @@ class TelemetryStore:
         offset: int = 0,
         status_filter: Optional[str] = None,
         path: Optional[str] = None,
+        device_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Paginated trace list, newest first, with optional filters."""
         rows = self._rows(since_ms, until_ms)
@@ -383,6 +454,8 @@ class TelemetryStore:
             rows = [row for row in rows if status_class(row["status"]) == wanted]
         if path:
             rows = [row for row in rows if row["path"] == path]
+        if device_id:
+            rows = [row for row in rows if row["device_id"] == device_id]
 
         total = len(rows)
         window = list(reversed(rows))[max(offset, 0): max(offset, 0) + max(limit, 1)]
@@ -401,6 +474,7 @@ class TelemetryStore:
                     "latency_ms": round(row["latency_ms"], 2),
                     "success": bool(row["success"]),
                     "error_code": row["error_code"],
+                    "device_name": row["device_name"],
                 }
                 for row in window
             ],

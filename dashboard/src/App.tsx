@@ -8,6 +8,8 @@ import { KpiStrip } from "@/components/kpi-strip";
 import { Sidebar, Topbar, type View } from "@/components/layout";
 import { RecentIssues } from "@/components/recent-issues";
 import { StatusBreakdownCard } from "@/components/status-breakdown";
+import { TestBench } from "@/components/test-bench";
+import { DevicesView } from "@/components/devices-view";
 import { TrafficChart, type BrushRange } from "@/components/traffic-chart";
 import { TracesView } from "@/components/traces-view";
 import { Button } from "@/components/ui";
@@ -31,13 +33,21 @@ const RANGE_MS: Record<RangeKey, number> = {
 
 const TRACE_PAGE_SIZE = 50;
 
+const VIEWS: View[] = ["overview", "endpoints", "traces", "test", "devices"];
+
+/** Keep the current view in the URL hash so a refresh or a shared link lands on it. */
+function readViewFromHash(): View {
+  const candidate = window.location.hash.replace("#", "").trim() as View;
+  return VIEWS.includes(candidate) ? candidate : "overview";
+}
+
 export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const stored = localStorage.getItem("wm-theme");
     return stored === "dark" ? "dark" : "light";
   });
   const [collapsed, setCollapsed] = useState(false);
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(readViewFromHash);
   const [range, setRange] = useState<RangeKey>("1h");
   const [live, setLive] = useState(true);
   const [intervalSec, setIntervalSec] = useState(30);
@@ -64,6 +74,18 @@ export default function App() {
     document.documentElement.classList.toggle("dark", theme === "dark");
     localStorage.setItem("wm-theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (readViewFromHash() !== view) window.location.hash = view;
+  }, [view]);
+
+  useEffect(() => {
+    function onHashChange() {
+      setView(readViewFromHash());
+    }
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -266,6 +288,10 @@ export default function App() {
               focusTraceId={focusTraceId}
             />
           )}
+
+          {view === "test" && <TestBench requireApiKey={summary?.auth?.require_api_key} />}
+
+          {view === "devices" && <DevicesView range={range} />}
 
           {brush && (
             <div className="flex items-center justify-between rounded-md border border-info/30 bg-info-soft px-3 py-1.5 text-[11px] text-info">

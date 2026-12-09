@@ -1,15 +1,18 @@
 import asyncio
 import base64
+import hmac
 import time
 import uuid
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from water_meter_ocr import telemetry
+from water_meter_ocr.auth import AuthStore
 from water_meter_ocr.config import Settings
 from water_meter_ocr.pipeline import WaterMeterPipeline
 from water_meter_ocr.schemas import OCRResponse
@@ -54,11 +57,17 @@ class Base64OCRRequest(BaseModel):
     image_base64: str = Field(..., description="Base64-encoded image string (JPEG, PNG, WebP)")
 
 
+class DeviceCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    location: str = Field(default="", max_length=120)
+
+
 def create_app(
     pipeline: Optional[WaterMeterPipeline] = None,
     settings: Optional[Settings] = None,
     use_dummy: Optional[bool] = None,
     telemetry_store: Optional[TelemetryStore] = None,
+    auth_store: Optional[AuthStore] = None,
 ) -> FastAPI:
     """FastAPI application factory for Water Meter OCR service."""
     cfg = settings or Settings()
@@ -70,6 +79,11 @@ def create_app(
     if store is None and cfg.telemetry_enabled:
         store = TelemetryStore(cfg.telemetry_db_path, cfg.telemetry_retention_days)
 
+    # Keys and devices share the telemetry database so one file holds all local state.
+    auth = auth_store
+    if auth is None:
+        auth = AuthStore(cfg.telemetry_db_path if cfg.telemetry_enabled else ":memory:")
+
     app = FastAPI(
         title=cfg.app_name,
         description="High-performance Water Meter OCR API using Google SigLIP 2 and Ultralytics YOLO26",
@@ -78,20 +92,99 @@ def create_app(
         redoc_url="/redoc",
     )
     app.state.telemetry = store
+    app.state.auth = auth
+
+    def persist(
+        trace_id: str,
+        request: Request,
+        status_code: int,
+        elapsed_ms: float,
+        context: dict,
+        identity: Optional[dict],
+    ) -> None:
+        """Write one row. Telemetry must never be able to break a request."""
+        if store is None:
+            return
+        try:
+            store.record(
+                RequestRecord(
+                    ts_ms=now_ms(),
+                    trace_id=trace_id,
+                    method=request.method,
+                    path=request.url.path,
+                    status=status_code,
+                    latency_ms=round(elapsed_ms, 2),
+                    stage1_ms=float(context.get("stage1_ms", 0.0) or 0.0),
+                    stage2_ms=float(context.get("stage2_ms", 0.0) or 0.0),
+                    rotation_ms=float(context.get("rotation_ms", 0.0) or 0.0),
+                    rotation_angle=float(context.get("rotation_angle", 0.0) or 0.0),
+                    rotation_method=str(context.get("rotation_method", "none")),
+                    success=bool(context.get("success", False)),
+                    error_code=context.get("error_code"),
+                    env=cfg.telemetry_env,
+                    api_key_id=(identity or {}).get("key_id"),
+                    device_id=(identity or {}).get("device_id"),
+                    device_name=(identity or {}).get("device_name"),
+                )
+            )
+        except Exception:
+            pass
 
     @app.middleware("http")
     async def record_request(request: Request, call_next):
-        """Time the request, tag it with a trace id, and persist one row.
-
-        Telemetry failures must never break a request, so the write is guarded.
-        """
+        """Authenticate, time the request, tag it with a trace id, and persist one row."""
         path = request.url.path
         if store is None or not should_record(path):
             return await call_next(request)
 
         trace_id = uuid.uuid4().hex
-        token = telemetry.start_request_context()
+        presented = request.headers.get("X-API-Key")
+        identity = auth.authenticate(presented) if presented else None
+
+        # Key enforcement is scoped to OCR paths and is off unless configured, so a
+        # staged rollout can mint keys while the endpoints are still open.
+        denial: Optional[str] = None
+        denial_status = status.HTTP_401_UNAUTHORIZED
+
+        # Credential management fails closed here rather than only in the route: a
+        # route-level check runs after body validation, so an unauthenticated caller
+        # with a malformed body would get 422 instead of 403.
+        if path.startswith("/api/v1/devices") and request.method in ("POST", "DELETE"):
+            if not cfg.admin_token:
+                denial = "Device management is disabled. Set OCR_ADMIN_TOKEN to enable it."
+                denial_status = status.HTTP_403_FORBIDDEN
+            elif not hmac.compare_digest(
+                request.headers.get("X-Admin-Token", ""), cfg.admin_token
+            ):
+                denial = "Invalid admin token"
+
+        if denial is None and cfg.require_api_key and path.startswith("/api/v1/ocr"):
+            if presented is None:
+                denial = "API key required"
+            elif identity is None:
+                denial = "Invalid or revoked API key"
+
         started = time.perf_counter()
+        token = telemetry.start_request_context()
+
+        if denial is not None:
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            telemetry.end_request_context(token)
+            persist(
+                trace_id, request, denial_status, elapsed_ms, {"error_code": "UNAUTHORIZED"}, None
+            )
+            response = JSONResponse(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": denial,
+                    "error_code": "UNAUTHORIZED",
+                },
+                status_code=denial_status,
+            )
+            response.headers["X-Trace-Id"] = trace_id
+            return response
+
         response = None
         status_code = 500
         try:
@@ -104,27 +197,20 @@ def create_app(
             telemetry.end_request_context(token)
             if response is not None:
                 response.headers["X-Trace-Id"] = trace_id
-            try:
-                store.record(
-                    RequestRecord(
-                        ts_ms=now_ms(),
-                        trace_id=trace_id,
-                        method=request.method,
-                        path=path,
-                        status=status_code,
-                        latency_ms=round(elapsed_ms, 2),
-                        stage1_ms=float(context.get("stage1_ms", 0.0) or 0.0),
-                        stage2_ms=float(context.get("stage2_ms", 0.0) or 0.0),
-                        rotation_ms=float(context.get("rotation_ms", 0.0) or 0.0),
-                        rotation_angle=float(context.get("rotation_angle", 0.0) or 0.0),
-                        rotation_method=str(context.get("rotation_method", "none")),
-                        success=bool(context.get("success", False)),
-                        error_code=context.get("error_code"),
-                        env=cfg.telemetry_env,
-                    )
-                )
-            except Exception:
-                pass
+            persist(trace_id, request, status_code, elapsed_ms, context, identity)
+
+    def require_admin(request: Request) -> None:
+        """Gate credential management. An open key-minting endpoint would be a hole."""
+        if not cfg.admin_token:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Device management is disabled. Set OCR_ADMIN_TOKEN to enable it.",
+            )
+        supplied = request.headers.get("X-Admin-Token", "")
+        if not hmac.compare_digest(supplied, cfg.admin_token):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid admin token"
+            )
 
     def require_store() -> TelemetryStore:
         if store is None:
@@ -226,6 +312,10 @@ def create_app(
         # The environment this process is running as. Surfaced read-only rather
         # than as a switcher: one process only holds one environment's data.
         result["env"] = cfg.telemetry_env
+        result["auth"] = {
+            "require_api_key": cfg.require_api_key,
+            "admin_enabled": bool(cfg.admin_token),
+        }
         return result
 
     @app.get(
@@ -304,6 +394,96 @@ def create_app(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Trace not found"
             )
         return detail
+
+    # -- edge devices and API keys ----------------------------------------- #
+
+    def device_payload(device, stats: Optional[dict] = None) -> dict:
+        entry = stats or {}
+        last = entry.get("last_seen_ms") or 0
+        now = now_ms()
+        window = cfg.device_online_window_seconds * 1000
+        return {
+            "id": device.id,
+            "name": device.name,
+            "location": device.location,
+            "key_prefix": device.key_prefix,
+            "key_masked": f"wmk_{device.key_prefix}_…",
+            "revoked": device.revoked,
+            "created_at_ms": device.created_at_ms,
+            "requests": entry.get("requests", 0),
+            "error_rate": entry.get("error_rate", 0.0),
+            "rejection_rate": entry.get("rejection_rate", 0.0),
+            "p95": entry.get("p95", 0.0),
+            "last_seen_ms": last or None,
+            "online": bool(last and (now - last) <= window),
+        }
+
+    @app.get(
+        "/api/v1/devices",
+        tags=["Edge"],
+        summary="Edge devices with their traffic, rejection rate and online state",
+    )
+    async def list_devices(
+        range: str = "24h",
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
+    ):
+        since, until = window_bounds(range, since_ms, until_ms)
+        stats = require_store().device_stats(since, until_ms=until)
+        items = [device_payload(device, stats.get(device.id)) for device in auth.list_devices()]
+        items.sort(key=lambda d: (not d["online"], -(d["last_seen_ms"] or 0)))
+        return {
+            "items": items,
+            "online_window_seconds": cfg.device_online_window_seconds,
+            "require_api_key": cfg.require_api_key,
+            "admin_enabled": bool(cfg.admin_token),
+        }
+
+    @app.post(
+        "/api/v1/devices",
+        tags=["Edge"],
+        summary="Register an edge device and issue its API key (admin token required)",
+        dependencies=[Depends(require_admin)],
+    )
+    async def create_device(payload: DeviceCreateRequest):
+        plaintext, device = auth.create_device(payload.name, payload.location)
+        return {
+            "device": device_payload(device),
+            "api_key": plaintext,
+            "notice": "This key is shown once and cannot be recovered. Store it now.",
+        }
+
+    @app.post(
+        "/api/v1/devices/{device_id}/rotate",
+        tags=["Edge"],
+        summary="Issue a new key for a device and revoke the previous one (admin token required)",
+        dependencies=[Depends(require_admin)],
+    )
+    async def rotate_device(device_id: str):
+        rotated = auth.rotate(device_id)
+        if rotated is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Device not found"
+            )
+        plaintext, device = rotated
+        return {
+            "device": device_payload(device),
+            "api_key": plaintext,
+            "notice": "The previous key is now revoked. Store this one now.",
+        }
+
+    @app.delete(
+        "/api/v1/devices/{device_id}",
+        tags=["Edge"],
+        summary="Remove a device and revoke its key (admin token required)",
+        dependencies=[Depends(require_admin)],
+    )
+    async def delete_device(device_id: str):
+        if not auth.delete_device(device_id):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Device not found"
+            )
+        return {"deleted": True, "device_id": device_id}
 
     # Serve the built observability dashboard. Skipped when the assets have not been
     # built, so the API still runs from a fresh clone without Node installed.

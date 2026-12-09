@@ -329,9 +329,12 @@ A React dashboard reads the telemetry this API records, served by the same FastA
 | Overview | KPI strip (requests, 5xx rate, p95 latency, rejection rate, error budget) with prior-period deltas and sparklines; traffic and latency charts on a shared time axis; status code breakdown; recent issues; endpoint performance table |
 | Endpoints | Sortable, filterable, column-toggling endpoint table |
 | Traces | Paginated trace list with status and path filters, and a slide-over inspector showing a per-stage waterfall |
+| Test | Upload a photo, run the real pipeline, and read back the reading, per-digit confidences, rotation and latency |
+| Devices & Keys | Register edge devices, issue and rotate their API keys, and see per-device traffic and online state |
 
 Across the app: 15m/1h/6h/24h/7d ranges, live auto-refresh at 5s/30s/60s, a `⌘K` command palette, `⌘B` to
-collapse the sidebar, light and dark themes, and a chart brush that filters the tables to the brushed window.
+collapse the sidebar, light and dark themes, a chart brush that filters the tables to the brushed window, and
+a URL hash per view so a refresh or a shared link lands on the same screen.
 
 ### The distinction that keeps the numbers honest
 
@@ -345,6 +348,39 @@ outcome, not an outage, so the dashboard reports two separate figures:
 
 `/health` and the dashboard's own polling are excluded from both and from the availability SLO, so trivial
 200s cannot dilute the numbers. Browser noise such as a `/favicon.ico` miss is not recorded either.
+
+### Edge devices and API keys
+
+An edge device is bound 1:1 to an API key. Requests that authenticate are attributed to that device, which is
+what makes the per-device traffic, rejection rate and online state possible.
+
+```bash
+# Register a device (needs the admin token). The key is printed once.
+curl.exe -X POST http://localhost:8000/api/v1/devices \
+  -H "X-Admin-Token: $env:OCR_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{\"name\":\"gate-north-01\",\"location\":\"north building\"}'
+
+# Use it
+curl.exe -X POST http://localhost:8000/api/v1/ocr/water-meter \
+  -H "X-API-Key: wmk_..." -F "file=@meter.jpg;type=image/jpeg"
+```
+
+Security properties, each covered by a test:
+
+| Property | How it holds |
+|---|---|
+| The key is never stored | Only a SHA-256 hash is persisted; the plaintext is returned once at creation |
+| Verification is not timing-leaky | Lookup by public prefix, then `hmac.compare_digest` on the hash |
+| Revocation is immediate | `revoked_at_ms` is checked on every request |
+| Rotation is atomic | The new key is issued and the old one revoked in one transaction |
+| Management is not open | Register, rotate and delete require `X-Admin-Token`; with `OCR_ADMIN_TOKEN` unset they are refused with 403 |
+
+The admin check runs in middleware, before FastAPI validates the request body, so an unauthenticated caller
+gets 403 rather than a schema error that would tell them what a valid body looks like.
+
+Key enforcement is opt-in via `OCR_REQUIRE_API_KEY`. The default is `false` so an existing deployment keeps
+working; set it to `true` to make OCR paths reject requests without a valid key. That default is a deliberate
+rollout choice, not an oversight — say so if the report describes this as an authenticated API.
 
 ### Changing the dashboard
 
@@ -368,6 +404,9 @@ Commit the rebuilt assets when you change the UI, or the served dashboard stays 
 | `OCR_TELEMETRY_ENV` | `dev` | Environment label shown in the header |
 | `OCR_SLO_AVAILABILITY` | `0.99` | Availability target behind the error budget |
 | `OCR_SLO_LATENCY_P95_MS` | `2000` | Latency target behind the error budget |
+| `OCR_ADMIN_TOKEN` | *(unset)* | Enables device and key management; unset disables it with 403 |
+| `OCR_REQUIRE_API_KEY` | `false` | When true, OCR paths reject requests without a valid key |
+| `OCR_DEVICE_ONLINE_WINDOW_SECONDS` | `300` | A device counts as online if seen within this window |
 | `OCR_USE_DUMMY` | `false` | Run with stub detections instead of loading models |
 
 ---

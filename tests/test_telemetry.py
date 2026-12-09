@@ -285,3 +285,38 @@ def test_prune_removes_rows_older_than_retention(store):
 
     assert removed == 1
     assert store.summary(since_ms=0)["total_requests"] == 1
+
+
+def test_existing_database_is_migrated_without_losing_rows(tmp_path):
+    """A database created before device attribution existed must still open."""
+    import sqlite3
+
+    db = tmp_path / "old.sqlite3"
+    conn = sqlite3.connect(str(db))
+    conn.executescript(
+        """
+        CREATE TABLE request_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts_ms INTEGER NOT NULL, trace_id TEXT NOT NULL, method TEXT NOT NULL,
+            path TEXT NOT NULL, status INTEGER NOT NULL, latency_ms REAL NOT NULL,
+            stage1_ms REAL NOT NULL DEFAULT 0, stage2_ms REAL NOT NULL DEFAULT 0,
+            rotation_ms REAL NOT NULL DEFAULT 0, rotation_angle REAL NOT NULL DEFAULT 0,
+            rotation_method TEXT NOT NULL DEFAULT 'none', success INTEGER NOT NULL DEFAULT 0,
+            error_code TEXT, env TEXT NOT NULL DEFAULT 'dev'
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO request_log (ts_ms, trace_id, method, path, status, latency_ms) "
+        "VALUES (1000, 'legacy', 'POST', '/api/v1/ocr/water-meter', 200, 50.0)"
+    )
+    conn.commit()
+    conn.close()
+
+    migrated = TelemetryStore(str(db))
+    try:
+        assert migrated.summary(since_ms=0)["total_requests"] == 1
+        migrated.record(rec(2_000, device_id="dev-1", device_name="gate-1"))
+        assert "dev-1" in migrated.device_stats(since_ms=0)
+    finally:
+        migrated.close()

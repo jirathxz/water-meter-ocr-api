@@ -1,5 +1,5 @@
 import { Command } from "cmdk";
-import { Activity, Gauge, ListTree, Moon, RefreshCw, Sun } from "lucide-react";
+import { Activity, FlaskConical, Gauge, HardDrive, ListTree, Moon, RefreshCw, Sun } from "lucide-react";
 
 import type { View } from "@/components/layout";
 import { RANGES, RANGE_LABELS, type RangeKey } from "@/lib/api";
@@ -25,6 +25,8 @@ export function CommandPalette({
     { id: "overview", label: "Go to Overview", icon: Gauge },
     { id: "endpoints", label: "Go to Endpoints", icon: Activity },
     { id: "traces", label: "Go to Traces", icon: ListTree },
+    { id: "test", label: "Go to Test bench", icon: FlaskConical },
+    { id: "devices", label: "Go to Devices & Keys", icon: HardDrive },
   ];
 
   return (

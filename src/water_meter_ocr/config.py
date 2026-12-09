@@ -59,6 +59,16 @@ class Settings(BaseSettings):
     slo_availability: float = 0.99
     slo_latency_p95_ms: float = 2000.0
 
+    # API keys and edge devices
+    # When set, POST/DELETE on /api/v1/devices require this value in X-Admin-Token.
+    # Leaving it unset disables key and device management entirely, which is the
+    # safe default: an open endpoint that mints credentials would be a hole.
+    admin_token: Optional[str] = None
+    # When true, OCR paths reject requests without a valid API key. Default false so
+    # an existing deployment keeps working; turn it on to actually enforce keys.
+    require_api_key: bool = False
+    device_online_window_seconds: int = 300
+
     # API configuration
     max_upload_size_mb: int = 15
     host: str = "0.0.0.0"

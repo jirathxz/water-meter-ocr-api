@@ -3,9 +3,10 @@ import {
   Bot,
   ChevronsLeft,
   ChevronsRight,
+  FlaskConical,
   Gauge,
+  HardDrive,
   ListTree,
-  Lock,
   Moon,
   RefreshCw,
   Search,
@@ -18,21 +19,22 @@ import { Badge, Button } from "@/components/ui";
 import { RANGES, RANGE_LABELS, type RangeKey } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-export type View = "overview" | "endpoints" | "traces";
+export type View = "overview" | "endpoints" | "traces" | "test" | "devices";
 
 const OBSERVE: { id: View; label: string; icon: React.ElementType }[] = [
   { id: "overview", label: "Overview", icon: Gauge },
   { id: "endpoints", label: "Endpoints", icon: Activity },
   { id: "traces", label: "Traces", icon: ListTree },
+  { id: "test", label: "Test", icon: FlaskConical },
 ];
 
-// Listed but not built in v1. Shown disabled rather than omitted, so the scope
-// decision is visible in the product instead of only in the plan document.
-const NOT_IN_V1 = [
-  { label: "Alerts & SLOs", icon: ShieldAlert },
-  { label: "API Keys / Tenants", icon: Lock },
-  { label: "Audit Logs", icon: Bot },
+const MANAGE: { id: View; label: string; icon: React.ElementType }[] = [
+  { id: "devices", label: "Devices & Keys", icon: HardDrive },
 ];
+
+// Listed but not built. Shown disabled rather than omitted, so the scope decision
+// is visible in the product and not only in the plan document.
+const NOT_IN_V1 = [{ label: "Alerts & SLOs", icon: ShieldAlert }, { label: "Audit Logs", icon: Bot }];
 
 export function Sidebar({
   collapsed,
@@ -86,6 +88,23 @@ export function Sidebar({
         </NavGroup>
 
         <NavGroup title="Manage" collapsed={collapsed}>
+          {MANAGE.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => onNavigate(id)}
+              title={collapsed ? label : undefined}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors",
+                view === id
+                  ? "bg-secondary font-medium text-foreground"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                collapsed && "justify-center px-0",
+              )}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              {!collapsed && <span className="truncate">{label}</span>}
+            </button>
+          ))}
           {NOT_IN_V1.map(({ label, icon: Icon }) => (
             <div
               key={label}
@@ -164,7 +183,16 @@ export function Topbar({
   theme: "light" | "dark";
   onToggleTheme: () => void;
 }) {
-  const label = view === "overview" ? "Overview" : view === "endpoints" ? "Endpoints" : "Traces";
+  const label =
+    view === "overview"
+      ? "Overview"
+      : view === "endpoints"
+        ? "Endpoints"
+        : view === "traces"
+          ? "Traces"
+          : view === "test"
+            ? "Test"
+            : "Devices & Keys";
   return (
     <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur">
       <div className="flex min-w-0 items-center gap-2 text-[13px]">
