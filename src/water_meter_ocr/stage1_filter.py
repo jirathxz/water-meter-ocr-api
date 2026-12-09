@@ -1,4 +1,5 @@
 import math
+import warnings
 from typing import Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
@@ -123,8 +124,16 @@ class Stage1Filter:
                 # A failed transfer leaves the CPU model in place.
                 self.device = "cpu"
             self._model.eval()
-        except Exception:
-            # Fall back to lightweight heuristic mode if weights/internet not present
+        except Exception as exc:
+            # Fall back to lightweight heuristic mode if weights/internet not present.
+            # Warn loudly: this used to happen silently whenever `transformers` was
+            # missing from the environment, leaving the gate accepting everything.
+            warnings.warn(
+                f"SigLIP 2 could not be loaded ({exc.__class__.__name__}: {exc}). "
+                "Stage 1 is running in dummy mode and will not reject non-meter images.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
             self.use_dummy = True
 
     def set_dummy_probability(self, prob: float) -> None:

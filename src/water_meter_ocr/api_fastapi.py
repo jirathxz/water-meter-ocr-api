@@ -90,5 +90,26 @@ def create_app(
     return app
 
 
-# Default ASGI application instance for uvicorn
-app = create_app()
+class _LazyASGIApp:
+    """Build the FastAPI app on first ASGI call instead of at import time.
+
+    ``uvicorn src.water_meter_ocr.api_fastapi:app`` still works, and the app is built
+    during uvicorn's lifespan startup, so models are still loaded before the first
+    request. The difference is that merely importing this module no longer loads the
+    SigLIP 2 weights, which previously made the test suite fetch them on import.
+    """
+
+    def __init__(self) -> None:
+        self._app: Optional[FastAPI] = None
+
+    def build(self) -> FastAPI:
+        if self._app is None:
+            self._app = create_app()
+        return self._app
+
+    async def __call__(self, scope, receive, send):
+        await self.build()(scope, receive, send)
+
+
+# Default ASGI application instance for uvicorn (built lazily, see above)
+app = _LazyASGIApp()
