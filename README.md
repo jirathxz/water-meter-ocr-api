@@ -312,6 +312,64 @@ uv run pytest tests/ -v
 
 ---
 
+## Observability Dashboard
+
+A React dashboard reads the telemetry this API records, served by the same FastAPI process at
+**`/dashboard/`** — there is no second service to run.
+
+**Runtime needs Python only.** The built assets are committed under
+`src/water_meter_ocr/static/dashboard/`, so a fresh clone serves the dashboard without Node installed.
+
+### What it shows
+
+| View | Contents |
+|---|---|
+| Overview | KPI strip (requests, 5xx rate, p95 latency, rejection rate, error budget) with prior-period deltas and sparklines; traffic and latency charts on a shared time axis; status code breakdown; recent issues; endpoint performance table |
+| Endpoints | Sortable, filterable, column-toggling endpoint table |
+| Traces | Paginated trace list with status and path filters, and a slide-over inspector showing a per-stage waterfall |
+
+Across the app: 15m/1h/6h/24h/7d ranges, live auto-refresh at 5s/30s/60s, a `⌘K` command palette, `⌘B` to
+collapse the sidebar, light and dark themes, and a chart brush that filters the tables to the brushed window.
+
+### The distinction that keeps the numbers honest
+
+This API answers **HTTP 200 with `success: false`** when it declines to read an image. That is a quality
+outcome, not an outage, so the dashboard reports two separate figures:
+
+| Metric | Counts |
+|---|---|
+| Server error rate | 5xx only |
+| Reading rejections | 200-with-failure on OCR paths only |
+
+`/health` and the dashboard's own polling are excluded from both and from the availability SLO, so trivial
+200s cannot dilute the numbers. Browser noise such as a `/favicon.ico` miss is not recorded either.
+
+### Changing the dashboard
+
+```bash
+cd dashboard
+pnpm install
+pnpm dev          # hot-reload UI against a running API
+pnpm build        # writes src/water_meter_ocr/static/dashboard/
+pnpm typecheck
+```
+
+Commit the rebuilt assets when you change the UI, or the served dashboard stays stale.
+
+### Telemetry configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `OCR_TELEMETRY_ENABLED` | `true` | Turn recording off entirely |
+| `OCR_TELEMETRY_DB_PATH` | `data/telemetry.sqlite3` | SQLite file holding the request log |
+| `OCR_TELEMETRY_RETENTION_DAYS` | `7` | Rows older than this are pruned |
+| `OCR_TELEMETRY_ENV` | `dev` | Environment label shown in the header |
+| `OCR_SLO_AVAILABILITY` | `0.99` | Availability target behind the error budget |
+| `OCR_SLO_LATENCY_P95_MS` | `2000` | Latency target behind the error budget |
+| `OCR_USE_DUMMY` | `false` | Run with stub detections instead of loading models |
+
+---
+
 ## API Reference
 
 ### Endpoints

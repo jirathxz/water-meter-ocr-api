@@ -119,6 +119,29 @@ def test_dashboard_polling_does_not_record_itself(app_and_store):
     assert store.summary(since_ms=0)["total_requests"] == 0
 
 
+def test_browser_noise_is_not_recorded(app_and_store):
+    """A favicon 404 is not application traffic and must not appear as an issue."""
+    app, store = app_and_store
+    client = TestClient(app)
+
+    client.get("/favicon.ico")
+    client.get("/robots.txt")
+    client.get("/dashboard/")
+
+    assert store.summary(since_ms=0)["total_requests"] == 0
+
+
+def test_should_record_allowlist():
+    from water_meter_ocr.api_fastapi import should_record
+
+    assert should_record("/health") is True
+    assert should_record("/api/v1/ocr/water-meter") is True
+    assert should_record("/api/v1/telemetry/summary") is False
+    assert should_record("/dashboard/") is False
+    assert should_record("/favicon.ico") is False
+    assert should_record("/") is False
+
+
 def test_transport_errors_are_recorded_with_their_status(app_and_store):
     app, store = app_and_store
     client = TestClient(app)

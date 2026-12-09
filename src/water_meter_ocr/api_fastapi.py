@@ -2,9 +2,11 @@ import asyncio
 import base64
 import time
 import uuid
+from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from water_meter_ocr import telemetry
@@ -13,9 +15,19 @@ from water_meter_ocr.pipeline import WaterMeterPipeline
 from water_meter_ocr.schemas import OCRResponse
 from water_meter_ocr.telemetry import RequestRecord, TelemetryStore
 
-# The dashboard polls these routes. Recording them would make the dashboard
-# measure its own traffic and drown out the request volume it is meant to show.
-_NOT_RECORDED_PREFIXES = ("/api/v1/telemetry",)
+def should_record(path: str) -> bool:
+    """Allowlist for what counts as application traffic.
+
+    A denylist is not enough: browsers request /favicon.ico, crawlers may fetch
+    /robots.txt, and every such miss would otherwise appear as a 404 "issue" on the
+    dashboard. Only real API calls and the health probe are recorded.
+    """
+    if path == "/health":
+        return True
+    return path.startswith("/api/") and not path.startswith("/api/v1/telemetry")
+
+# Built dashboard assets (dashboard/ is built into this directory by `pnpm build`).
+_DASHBOARD_DIR = Path(__file__).parent / "static" / "dashboard"
 
 _RANGE_UNITS = {"s": 1_000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}
 _DEFAULT_RANGE_MS = _RANGE_UNITS["h"]
@@ -45,11 +57,13 @@ class Base64OCRRequest(BaseModel):
 def create_app(
     pipeline: Optional[WaterMeterPipeline] = None,
     settings: Optional[Settings] = None,
-    use_dummy: bool = False,
+    use_dummy: Optional[bool] = None,
     telemetry_store: Optional[TelemetryStore] = None,
 ) -> FastAPI:
     """FastAPI application factory for Water Meter OCR service."""
     cfg = settings or Settings()
+    if use_dummy is None:
+        use_dummy = cfg.use_dummy
     pipe = pipeline or WaterMeterPipeline(settings=cfg, use_dummy=use_dummy)
 
     store = telemetry_store
@@ -72,7 +86,7 @@ def create_app(
         Telemetry failures must never break a request, so the write is guarded.
         """
         path = request.url.path
-        if store is None or any(path.startswith(prefix) for prefix in _NOT_RECORDED_PREFIXES):
+        if store is None or not should_record(path):
             return await call_next(request)
 
         trace_id = uuid.uuid4().hex
@@ -178,45 +192,81 @@ def create_app(
 
     # -- telemetry read API ------------------------------------------------ #
 
+    def window_bounds(
+        range_value: str,
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
+    ):
+        """Absolute window when supplied, otherwise the trailing `range` up to now.
+
+        Absolute bounds exist so the client can ask for the preceding window and
+        compute a real delta, instead of inventing a baseline for the KPI cards.
+        """
+        until = until_ms if until_ms is not None else now_ms()
+        since = since_ms if since_ms is not None else until - range_to_ms(range_value)
+        return since, until
+
     @app.get(
         "/api/v1/telemetry/summary",
         tags=["Telemetry"],
         summary="Headline KPI and SLO error budget for a time window",
     )
-    async def telemetry_summary(range: str = "1h"):
-        since = now_ms() - range_to_ms(range)
-        return require_store().summary(
+    async def telemetry_summary(
+        range: str = "1h",
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
+    ):
+        since, until = window_bounds(range, since_ms, until_ms)
+        result = require_store().summary(
             since,
+            until_ms=until,
             slo_availability=cfg.slo_availability,
             slo_latency_p95_ms=cfg.slo_latency_p95_ms,
         )
+        # The environment this process is running as. Surfaced read-only rather
+        # than as a switcher: one process only holds one environment's data.
+        result["env"] = cfg.telemetry_env
+        return result
 
     @app.get(
         "/api/v1/telemetry/series",
         tags=["Telemetry"],
         summary="Time-bucketed request and latency series for charts",
     )
-    async def telemetry_series(range: str = "1h", step: int = 60):
-        since = now_ms() - range_to_ms(range)
-        return require_store().series(since, step_seconds=step)
+    async def telemetry_series(
+        range: str = "1h",
+        step: int = 60,
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
+    ):
+        since, until = window_bounds(range, since_ms, until_ms)
+        return require_store().series(since, step_seconds=step, until_ms=until)
 
     @app.get(
         "/api/v1/telemetry/endpoints",
         tags=["Telemetry"],
         summary="Per-endpoint performance table",
     )
-    async def telemetry_endpoints(range: str = "1h"):
-        since = now_ms() - range_to_ms(range)
-        return {"items": require_store().endpoints(since)}
+    async def telemetry_endpoints(
+        range: str = "1h",
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
+    ):
+        since, until = window_bounds(range, since_ms, until_ms)
+        return {"items": require_store().endpoints(since, until_ms=until)}
 
     @app.get(
         "/api/v1/telemetry/status-codes",
         tags=["Telemetry"],
         summary="Exact and class-rolled status code counts",
     )
-    async def telemetry_status_codes(range: str = "1h"):
-        since = now_ms() - range_to_ms(range)
-        return require_store().status_breakdown(since)
+    async def telemetry_status_codes(
+        range: str = "1h",
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
+    ):
+        since, until = window_bounds(range, since_ms, until_ms)
+        return require_store().status_breakdown(since, until_ms=until)
 
     @app.get(
         "/api/v1/telemetry/traces",
@@ -229,10 +279,13 @@ def create_app(
         offset: int = 0,
         status_class: Optional[str] = None,
         path: Optional[str] = None,
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
     ):
-        since = now_ms() - range_to_ms(range)
+        since, until = window_bounds(range, since_ms, until_ms)
         return require_store().traces(
             since,
+            until_ms=until,
             limit=max(1, min(limit, 500)),
             offset=max(0, offset),
             status_filter=status_class,
@@ -251,6 +304,15 @@ def create_app(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Trace not found"
             )
         return detail
+
+    # Serve the built observability dashboard. Skipped when the assets have not been
+    # built, so the API still runs from a fresh clone without Node installed.
+    if _DASHBOARD_DIR.is_dir():
+        app.mount(
+            "/dashboard",
+            StaticFiles(directory=str(_DASHBOARD_DIR), html=True),
+            name="dashboard",
+        )
 
     return app
 

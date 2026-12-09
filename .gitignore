@@ -15,3 +15,9 @@ APA7/
 # Local telemetry database (runtime state, not source)
 data/
 
+# Node toolchain for the dashboard. The built assets under
+# src/water_meter_ocr/static/dashboard/ ARE committed on purpose, so the API can
+# serve the dashboard from a fresh clone without Node installed.
+dashboard/node_modules/
+dashboard/dist/
+

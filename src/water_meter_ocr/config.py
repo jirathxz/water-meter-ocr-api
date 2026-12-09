@@ -9,6 +9,9 @@ class Settings(BaseSettings):
 
     app_name: str = "Water Meter OCR Service"
     debug: bool = False
+    # Run the pipeline with deterministic stub detections instead of loading models.
+    # Useful for demos, CI and dashboard work where weights are not present.
+    use_dummy: bool = False
 
     # Stage 1: SigLIP 2 gatekeeper settings
     siglip_model_id: str = "google/siglip2-base-patch16-224"

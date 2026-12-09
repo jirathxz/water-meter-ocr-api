@@ -112,6 +112,20 @@ def test_health_checks_do_not_dilute_availability(store):
     assert summary["slo"]["availability_met"] is False
 
 
+def test_health_checks_are_not_counted_as_rejections(store):
+    """`rejections` must agree with `rejection_rate`, which is OCR-scoped."""
+    store.record(rec(1_000, status=200, success=False, error_code="STAGE1_VERIFICATION_FAILED"))
+    store.record(rec(1_001, status=200, success=False, path="/health"))
+
+    summary = store.summary(since_ms=0)
+
+    assert summary["rejections"] == 1
+    assert summary["rejection_rate"] == pytest.approx(1.0, abs=1e-4)
+
+    series = store.series(since_ms=0, step_seconds=60, until_ms=120_000)
+    assert sum(point["rejections"] for point in series["points"]) == 1
+
+
 def test_latency_slo_uses_successful_ocr_requests_only(store):
     store.record(rec(1_000, status=200, success=True, latency=100.0))
     store.record(rec(1_001, status=200, success=True, latency=200.0))
@@ -187,6 +201,16 @@ def test_endpoints_table_sorts_worst_error_rate_first(store):
     assert table[0]["path"] == "/api/v1/ocr/water-meter/base64"
     assert table[0]["error_rate"] == pytest.approx(0.5, abs=1e-4)
     assert table[0]["requests"] == 2
+
+
+def test_endpoints_table_does_not_report_health_as_rejected(store):
+    store.record(rec(1_000, status=200, success=True, path="/health", latency=1.0))
+    store.record(rec(1_001, status=200, success=False, error_code="NO_DIGITS_DETECTED"))
+
+    table = {row["path"]: row for row in store.endpoints(since_ms=0)}
+
+    assert table["/health"]["rejection_rate"] == 0.0
+    assert table["/api/v1/ocr/water-meter"]["rejection_rate"] == pytest.approx(1.0, abs=1e-4)
 
 
 def test_status_breakdown_reports_exact_and_class(store):

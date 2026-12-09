@@ -202,10 +202,13 @@ class TelemetryStore:
         # System errors are 5xx only. A 200 with success=false is a reading the
         # pipeline declined, which is a quality signal, not an outage.
         server_errors = counts["5xx"]
-        rejections = sum(1 for row in rows if row["status"] == 200 and not row["success"])
         ocr_rows = [row for row in rows if is_slo_path(row["path"])]
         ocr_total = len(ocr_rows)
+        # Only OCR paths can "reject a reading". /health returns 200 with no pipeline
+        # outcome, so counting it here would make `rejections` disagree with
+        # `rejection_rate`, which is already OCR-scoped.
         ocr_rejections = sum(1 for row in ocr_rows if row["status"] == 200 and not row["success"])
+        rejections = ocr_rejections
 
         slo_rows = [row for row in ocr_rows]
         slo_ok = sum(1 for row in slo_rows if row["status"] < 500)
@@ -302,7 +305,7 @@ class TelemetryStore:
             bucket["requests"] += 1
             if row["status"] >= 500:
                 bucket["errors"] += 1
-            if row["status"] == 200 and not row["success"]:
+            if row["status"] == 200 and not row["success"] and is_slo_path(row["path"]):
                 bucket["rejections"] += 1
             bucket["latencies"].append(row["latency_ms"])
 
@@ -328,7 +331,9 @@ class TelemetryStore:
             entry["requests"] += 1
             if row["status"] >= 500:
                 entry["errors"] += 1
-            if row["status"] == 200 and not row["success"]:
+            # Only OCR paths can reject a reading. /health returns 200 with no
+            # pipeline outcome, so counting it would report 100% rejection for it.
+            if row["status"] == 200 and not row["success"] and is_slo_path(row["path"]):
                 entry["rejections"] += 1
             entry["latencies"].append(row["latency_ms"])
 
