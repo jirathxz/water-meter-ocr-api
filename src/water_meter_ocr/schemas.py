@@ -38,6 +38,10 @@ class Stage1Result(BaseModel):
 
     is_valid_meter: bool = Field(..., description="Whether image is confirmed to be a water meter")
     meter_probability: float = Field(..., ge=0.0, le=1.0, description="Confidence of water meter visual match")
+    meter_margin: float = Field(
+        default=0.0,
+        description="Best positive-prompt logit minus best negative-prompt logit; the margin rule's decision variable",
+    )
     roi_bbox: Optional[List[int]] = Field(
         default=None,
         description="Localized counter bounding box [x1, y1, x2, y2] in full image coordinates",

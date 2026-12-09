@@ -98,8 +98,19 @@ launches either or both on Windows.
 Uses Google **SigLIP 2** (`google/siglip2-base-patch16-224`) as a zero-shot vision-language classifier. The
 image is scored against positive prompts (*"a clear photo of a water meter dial"*, *"a utility water meter
 mechanical counter"*) and negative prompts (*"a blank image"*, *"a blurry unreadable photo"*, *"a random indoor
-or outdoor object"*). A sigmoid over `logits_per_image` yields the meter probability, which must clear
-`OCR_MIN_METER_PROBABILITY`.
+or outdoor object"*).
+
+The accept/reject rule is a **relative margin** — the image must look more like a meter than like junk:
+
+```
+margin = max(positive-prompt logits) - max(negative-prompt logits)     accept if margin >= 6.0
+```
+
+This replaced an absolute threshold of 0.50 on a single prompt's sigmoid, which was poorly calibrated: SigLIP's
+`logits_per_image` carry a learned scale *and* a learned bias, so the sigmoid of one prompt pair is not a
+well-behaved decision variable. On repeated held-out splits the margin rule raised recall from **0.790 to
+0.986** while specificity also improved, 0.922 → 0.959. Set `OCR_SIGLIP_DECISION=absolute` to restore the old
+behaviour; details and reproductions are in [Stage 1 gate calibration](#stage-1-gate-calibration).
 
 Three cheap checks run **before** the transformer, so obviously unusable images never reach the model:
 
@@ -182,7 +193,7 @@ technique is adapted from Alves et al. (2026), with two deliberate changes descr
 | Web UI / adapter | Flask + Jinja2 | Test bench at `/` |
 | Contracts | Pydantic v2 | Request/response schemas |
 | Packaging | `uv`, Hatchling | Locked, reproducible installs |
-| Tests | pytest, pytest-asyncio | 52 unit + integration tests |
+| Tests | pytest, pytest-asyncio | 61 unit + integration tests |
 
 ---
 
@@ -209,6 +220,12 @@ technique is adapted from Alves et al. (2026), with two deliberate changes descr
 ├── dataset/                   # Benchmark images + labels (gitignored)
 ├── validate_dataset.py        # Benchmark harness → validation_report.json
 ├── validate_rotation.py       # Rotation ablation harness → rotation_ablation_report.json
+├── prepare_stage1_negatives.py    # Builds the Stage 1 negative set
+├── analyze_stage1_gate.py     # Descriptive sweep of candidate gate rules
+├── validate_stage1_gate.py    # Held-out selection of the gate rule
+├── stage1_gate_logits.json    # Raw SigLIP logits behind that decision (evidence)
+├── stage1_gate_report.json    # Descriptive gate analysis
+├── stage1_gate_validation.json    # Held-out gate validation
 ├── modal_app.py               # GPU benchmark on Modal (speed + accuracy)
 ├── modal_benchmark_report.json    # Last recorded Modal benchmark
 ├── validation_report.json     # Last recorded benchmark results
@@ -399,7 +416,9 @@ All settings use the `OCR_` environment prefix and can be supplied via environme
 | Variable | Default | Description |
 |---|---|---|
 | `OCR_SIGLIP_MODEL_ID` | `google/siglip2-base-patch16-224` | Hugging Face repository for the Stage 1 model |
-| `OCR_MIN_METER_PROBABILITY` | `0.50` | Minimum probability required to pass Stage 1 |
+| `OCR_MIN_METER_PROBABILITY` | `0.50` | Threshold for the legacy `absolute` decision mode |
+| `OCR_SIGLIP_DECISION` | `margin` | Accept/reject rule: `margin` (validated) or `absolute` (legacy) |
+| `OCR_SIGLIP_MARGIN_THRESHOLD` | `6.0` | Margin required to accept, in SigLIP logit units |
 | `OCR_SIGLIP_DEVICE` | `auto` | Encoder placement: `auto` (CUDA when available), `cpu`, or `cuda` |
 | `OCR_YOLO_MODEL_PATH` | `weights/Digit-Analog.pt` *(if present, else `models/yolo26_water_meter_digits.pt`)* | Stage 2 weights |
 | `OCR_DIGIT_CONFIDENCE_THRESHOLD` | `0.40` | Detection confidence threshold for digits |
@@ -521,19 +540,64 @@ the benchmark now runs both placements on the same T4 as a controlled A/B:
 | CUDA (after) | **91.7 ms** | **103.8 ms** | **112.4 ms** | 73.33 % | 8 × `STAGE1_VERIFICATION_FAILED` |
 
 **9.7× faster with an identical success rate and an identical failure set** — the change moves placement only,
-it does not alter behaviour.
+it does not alter behaviour. (The success and failure columns are from that run, taken before the gate fix
+below; the current figures are 96.67 % and 1 failure, unchanged between the two arms.)
 
-#### A finding worth acting on: Stage 1 recall is the bottleneck
+#### The gate was the accuracy bottleneck, and it is now fixed
 
-Every failure in the full-pipeline run (8 of 30, 26.7 %) was `STAGE1_VERIFICATION_FAILED`: the SigLIP 2
-zero-shot gate rejected **genuine** meter photos. Stage 2 reads those same images at 82 % exact match, so the
-accuracy lost here is lost at the gate, not in the detector. Lowering `OCR_MIN_METER_PROBABILITY` would recover
-recall at the cost of letting more junk through — worth tuning against a labelled accept/reject set.
+Every failure in the earlier full-pipeline run (8 of 30, 26.7 %) was `STAGE1_VERIFICATION_FAILED`: the SigLIP 2
+gate rejected **genuine** meter photos, which Stage 2 then reads at 82 % exact match. Accuracy was being lost
+at the gate, not in the detector.
+
+Re-running the identical 30 images after adopting the margin rule:
+
+| | before | after |
+|---|---|---|
+| Full-pipeline success rate | 73.33 % | **96.67 %** |
+| `STAGE1_VERIFICATION_FAILED` | 8 | **1** |
+
+Stage 2 accuracy is unchanged — it is not affected by the gate — and the CPU and GPU arms still agree exactly,
+with the same success rate and the same single failure.
+
+#### Stage 1 gate calibration
+
+The gate's threshold had never been fitted: 0.50 was arbitrary, and there was no negative set at all, so
+nothing was ever measured about what the gate rejected. `prepare_stage1_negatives.py` builds one — 100 dataset
+mask silhouettes, 75 background crops taken from meter photos (real photographic content that is *not* the
+counter), plus synthetic blanks, noise, gradients and defocus — for **219 negatives against 100 positives**.
+
+`modal_app.py::collect` then scores every image against a 15-prompt bank in one forward pass, returning **raw
+logits** so the decision rule can be chosen from data afterwards rather than by intuition.
+`validate_stage1_gate.py` fits each candidate rule's threshold on a random half and scores the other half, 400
+times, so the numbers below are what a deployment should expect rather than a best-case fit:
+
+| rule | recall (mean / min) | specificity (mean / min) | balanced (mean / min) |
+|---|---|---|---|
+| **shipped before**: `max(sigmoid(pos)) >= 0.50` | 0.790 | 0.922 | 0.856 |
+| `max(sigmoid(pos))`, best threshold | 0.972 / 0.800 | 0.870 / 0.764 | 0.921 / 0.850 |
+| **`logit_margin` (chosen)** | **0.986 / 0.920** | **0.959 / 0.882** | **0.973 / 0.931** |
+
+`logit_margin` also proved the most *stable* to fit: across 400 splits the fitted threshold had p10 5.75,
+median 6.0, p90 6.0, whereas alternative rules wandered far more. It needs no prompt change, which is why the
+shipped fix is a few lines in `stage1_filter.py` rather than a new model.
+
+Two things this analysis deliberately does **not** claim:
+
+1. **The negative set is a proxy.** It has no real non-meter photographs — no selfies, receipts or screenshots —
+   so the measured specificity (0.959) is indicative, not conclusive. The background crops are the hardest
+   negatives present, and they are what stopped an earlier, rosier reading: against an easy-only negative set,
+   one rule appeared to separate the classes perfectly at 1.000/1.000. Adding 75 real photographic negatives
+   erased that margin entirely and no rule separates the classes any more.
+2. **The threshold is model-specific.** `6.0` is in SigLIP 2's learned logit units; changing
+   `OCR_SIGLIP_MODEL_ID` requires re-running `validate_stage1_gate.py` to refit it.
 
 Reproduce with:
 
 ```bash
-uv run --with modal python -m modal run modal_app.py --sample 100 --pipeline-sample 30
+uv run --with modal python -m modal run modal_app.py::main --sample 100 --pipeline-sample 30
+
+# Collect raw gate logits for re-fitting the decision rule (~2 min on T4)
+uv run --with modal python -m modal run modal_app.py::collect
 ```
 
 The GPU is chosen by `$env:BENCH_GPU` (default `T4`). The app builds its own CUDA image, caches the SigLIP 2
@@ -548,11 +612,11 @@ and `modal token new`; note that GPU time is billed to that account.
 uv run pytest tests/ -v
 ```
 
-The suite covers 52 tests across 10 modules — unit tests for the colour separator, rotation estimator, Stage 1
-filter (including device selection), Stage 2 detector, schemas, and config, plus API contract tests for both
-frameworks and an end-to-end integration test. Rotation tests build synthetic tilted digit rows, so the
-estimator is verified without model weights. Model-backed paths are exercised through the injectable dummy
-mode, so the suite runs in CI without weights or a GPU.
+The suite covers 61 tests across 11 modules — unit tests for the colour separator, rotation estimator, Stage 1
+filter and gate rule (including device selection), Stage 2 detector, schemas, and config, plus API contract
+tests for both frameworks and an end-to-end integration test. Rotation tests build synthetic tilted digit rows
+and gate tests use synthetic logit vectors, so both are verified without model weights. Model-backed paths are
+exercised through the injectable dummy mode, so the suite runs in CI without weights or a GPU.
 
 The rotation feature's effect on real accuracy is measured separately by `validate_rotation.py`, which tilts
 real dataset photos by a known angle and reports the before/after difference.
@@ -646,9 +710,10 @@ Known and deliberate, stated plainly:
 - **Rotation roughly doubles latency** when it triggers, because the counter is decoded twice. It is on by
   default because it buys accuracy on tilted input; turn it off with `OCR_ROTATION_ENABLED=false` when
   throughput matters more than robustness.
-- **Stage 1 recall is the accuracy bottleneck.** On the GPU benchmark every full-pipeline failure was the
-  SigLIP 2 gate rejecting a *genuine* meter photo — images Stage 2 then reads at 82 % exact match. The
-  `OCR_MIN_METER_PROBABILITY` default of 0.50 has not been tuned against a labelled accept/reject set.
+- **The gate's specificity rests on proxy negatives.** The margin rule was fitted against 219 negatives built
+  from dataset masks, background crops and synthetic degradations. No real non-meter photographs (selfies,
+  receipts, screenshots) were available, so the measured specificity is indicative rather than conclusive, and
+  the `6.0` threshold is fitted to SigLIP 2 base patch16-224 specifically.
 - **Serial numbers and other printed digits** are only filtered by the outlier heuristic, not by a dedicated
   classifier.
 - **Latency measured on CPU.** The 213.9 ms figure is single-image CPU inference, not a throughput benchmark.

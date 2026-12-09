@@ -1,9 +1,73 @@
-from typing import Optional, Tuple
+import math
+from typing import Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
 
 from water_meter_ocr.config import Settings
 from water_meter_ocr.schemas import Stage1Result
+
+# Prompt bank for the zero-shot gate. Positives come first: the decision helpers
+# below split the logit vector at len(POSITIVE_PROMPTS).
+POSITIVE_PROMPTS: Tuple[str, ...] = (
+    "a clear photo of a water meter dial",
+    "a utility water meter mechanical counter",
+)
+
+NEGATIVE_PROMPTS: Tuple[str, ...] = (
+    "a blank image",
+    "a blurry unreadable photo",
+    "a random indoor or outdoor object",
+)
+
+DEFAULT_MARGIN_THRESHOLD = 6.0
+
+
+def _sigmoid(value: float) -> float:
+    """Numerically stable logistic function."""
+    if value >= 0:
+        return 1.0 / (1.0 + math.exp(-value))
+    exp_value = math.exp(value)
+    return exp_value / (1.0 + exp_value)
+
+
+def stage1_probability(logits: Sequence[float], n_positive: int = len(POSITIVE_PROMPTS)) -> float:
+    """Best calibrated probability across the positive prompts.
+
+    Reported for observability. It is no longer the decision variable by default.
+    """
+    return max(_sigmoid(float(value)) for value in logits[:n_positive])
+
+
+def stage1_margin(logits: Sequence[float], n_positive: int = len(POSITIVE_PROMPTS)) -> float:
+    """Best positive-prompt logit minus best negative-prompt logit.
+
+    SigLIP's ``logits_per_image`` carry a learned scale and bias, so an absolute
+    sigmoid threshold is poorly calibrated. The difference between the two prompt
+    groups answers the actually relevant question -- does this look *more* like a
+    meter than like junk -- and is stable across held-out splits.
+    """
+    positive = max(float(value) for value in logits[:n_positive])
+    tail = list(logits[n_positive:])
+    negative = max(float(value) for value in tail) if tail else 0.0
+    return positive - negative
+
+
+def is_meter(
+    logits: Sequence[float],
+    n_positive: int = len(POSITIVE_PROMPTS),
+    *,
+    mode: str = "margin",
+    min_probability: float = 0.50,
+    margin_threshold: float = DEFAULT_MARGIN_THRESHOLD,
+) -> bool:
+    """Apply the Stage 1 accept/reject rule.
+
+    ``mode="margin"`` (default) is the validated rule. ``mode="absolute"`` keeps the
+    original behaviour of thresholding a single prompt's sigmoid, for comparison.
+    """
+    if str(mode).strip().lower() == "absolute":
+        return stage1_probability(logits, n_positive) >= min_probability
+    return stage1_margin(logits, n_positive) >= margin_threshold
 
 
 def resolve_torch_device(preference: str = "auto") -> str:
@@ -122,6 +186,7 @@ class Stage1Filter:
             return Stage1Result(
                 is_valid_meter=is_valid,
                 meter_probability=prob,
+                meter_margin=self.settings.siglip_margin_threshold if is_valid else 0.0,
                 roi_bbox=roi,
                 message="Meter verified successfully (dummy mode)" if is_valid else "Not a water meter",
             )
@@ -129,16 +194,7 @@ class Stage1Filter:
         # Real SigLIP 2 inference
         try:
             import torch
-            positive_prompts = [
-                "a clear photo of a water meter dial",
-                "a utility water meter mechanical counter",
-            ]
-            negative_prompts = [
-                "a blank image",
-                "a blurry unreadable photo",
-                "a random indoor or outdoor object",
-            ]
-            all_prompts = positive_prompts + negative_prompts
+            all_prompts = list(POSITIVE_PROMPTS) + list(NEGATIVE_PROMPTS)
             inputs = self._processor(
                 text=all_prompts,
                 images=image,
@@ -147,19 +203,28 @@ class Stage1Filter:
             )
             inputs = {key: value.to(self.device) for key, value in inputs.items()}
             with torch.no_grad():
-                outputs = self._model(**inputs)
-                logits_per_image = outputs.logits_per_image
-                probs = torch.sigmoid(logits_per_image).squeeze(0)
+                logits = self._model(**inputs).logits_per_image.squeeze(0).tolist()
 
-            pos_prob = float(probs[: len(positive_prompts)].max().item())
-            is_valid = pos_prob >= self.settings.min_meter_probability
+            probability = stage1_probability(logits)
+            margin = stage1_margin(logits)
+            is_valid = is_meter(
+                logits,
+                mode=self.settings.siglip_decision,
+                min_probability=self.settings.min_meter_probability,
+                margin_threshold=self.settings.siglip_margin_threshold,
+            )
             roi = self._estimate_roi_bbox(width, height) if is_valid else None
 
             return Stage1Result(
                 is_valid_meter=is_valid,
-                meter_probability=pos_prob,
+                meter_probability=probability,
+                meter_margin=margin,
                 roi_bbox=roi,
-                message="SigLIP 2 verified water meter" if is_valid else "Image is not a readable water meter",
+                message=(
+                    "SigLIP 2 verified water meter"
+                    if is_valid
+                    else f"Image is not a readable water meter (margin {margin:.2f})"
+                ),
             )
         except Exception as e:
             # Fail closed on unexpected inference error

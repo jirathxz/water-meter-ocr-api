@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     siglip_model_id: str = "google/siglip2-base-patch16-224"
     # "auto" uses CUDA when available; a "cuda" request degrades to CPU if there is no GPU.
     siglip_device: str = "auto"
+    # Accept/reject rule for the zero-shot gate. "margin" compares the best positive
+    # prompt against the best negative prompt, which is far better calibrated than an
+    # absolute threshold on a single prompt. Chosen on held-out splits by
+    # validate_stage1_gate.py: recall 0.79 -> 0.99 at equal or better specificity.
+    siglip_decision: str = "margin"
+    siglip_margin_threshold: float = 6.0
     min_meter_probability: float = 0.50
 
     # Stage 2: YOLO26 digit detection settings

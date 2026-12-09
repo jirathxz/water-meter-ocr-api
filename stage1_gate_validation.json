@@ -1,0 +1,68 @@
+{
+  "max_pos_sigmoid|prod": {
+    "median_threshold": 0.18,
+    "threshold_p10": 0.04,
+    "threshold_p90": 0.21,
+    "recall_mean": 0.972,
+    "recall_min": 0.8,
+    "specificity_mean": 0.8703,
+    "specificity_min": 0.7636,
+    "balanced_mean": 0.9212,
+    "balanced_min": 0.85
+  },
+  "logit_margin|prod": {
+    "median_threshold": 6.0,
+    "threshold_p10": 5.75,
+    "threshold_p90": 6.0,
+    "recall_mean": 0.9862,
+    "recall_min": 0.92,
+    "specificity_mean": 0.9594,
+    "specificity_min": 0.8818,
+    "balanced_mean": 0.9728,
+    "balanced_min": 0.9309
+  },
+  "sigmoid_margin|prod": {
+    "median_threshold": 0.1,
+    "threshold_p10": 0.03,
+    "threshold_p90": 0.11,
+    "recall_mean": 0.976,
+    "recall_min": 0.8,
+    "specificity_mean": 0.8766,
+    "specificity_min": 0.7909,
+    "balanced_mean": 0.9263,
+    "balanced_min": 0.85
+  },
+  "max_pos_sigmoid|4pos": {
+    "median_threshold": 0.31,
+    "threshold_p10": 0.2,
+    "threshold_p90": 0.39,
+    "recall_mean": 0.9602,
+    "recall_min": 0.84,
+    "specificity_mean": 0.9422,
+    "specificity_min": 0.8091,
+    "balanced_mean": 0.9512,
+    "balanced_min": 0.8973
+  },
+  "logit_margin|4pos": {
+    "median_threshold": 5.75,
+    "threshold_p10": 5.25,
+    "threshold_p90": 7.5,
+    "recall_mean": 0.9688,
+    "recall_min": 0.86,
+    "specificity_mean": 0.9637,
+    "specificity_min": 0.8909,
+    "balanced_mean": 0.9662,
+    "balanced_min": 0.93
+  },
+  "sigmoid_margin|4pos": {
+    "median_threshold": 0.3,
+    "threshold_p10": 0.19,
+    "threshold_p90": 0.38,
+    "recall_mean": 0.9649,
+    "recall_min": 0.9,
+    "specificity_mean": 0.9392,
+    "specificity_min": 0.8182,
+    "balanced_mean": 0.9521,
+    "balanced_min": 0.8991
+  }
+}

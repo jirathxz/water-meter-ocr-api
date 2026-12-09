@@ -61,6 +61,35 @@ image = (
 BUNDLE = "/root/bundle"
 MODEL = "/root/weights/Digit-Analog.pt"
 
+# Candidate prompt bank for the Stage 1 gate. Every prompt is scored in a single
+# forward pass per image, so subsets and decision rules can be evaluated offline
+# afterwards rather than guessed at.
+PROMPT_BANK = {
+    "pos_current": [
+        "a clear photo of a water meter dial",
+        "a utility water meter mechanical counter",
+    ],
+    "pos_extended": [
+        "a close-up photograph of a water meter with a numeric counter",
+        "a residential water meter installed on a pipe",
+        "a mechanical water meter dial with digits",
+        "a water meter with a rolling digit display",
+    ],
+    "neg_current": [
+        "a blank image",
+        "a blurry unreadable photo",
+        "a random indoor or outdoor object",
+    ],
+    "neg_extended": [
+        "a photograph of a person",
+        "a photograph of a document or receipt",
+        "a photograph of food",
+        "a landscape photograph",
+        "a screenshot of a computer screen",
+        "a photograph of a vehicle",
+    ],
+}
+
 
 def _load_rows(limit: int):
     import csv
@@ -236,6 +265,76 @@ def bench_full_pipeline(sample_size: int = 30, warmup: int = 3, siglip_device: s
             },
         }
     )
+
+
+@app.function(image=image, gpu=BENCH_GPU, timeout=3600, volumes={"/root/.cache/huggingface": hf_cache})
+def collect_stage1_logits(limit_pos: int = 100) -> str:
+    """Score every image against the whole prompt bank and return raw logits.
+
+    Returning raw logits (not a decision) lets the accept/reject rule be chosen from
+    data afterwards, on positives and negatives, instead of by intuition.
+    """
+    import torch
+    from PIL import Image, ImageOps
+
+    from water_meter_ocr.config import Settings
+    from water_meter_ocr.stage1_filter import Stage1Filter
+
+    stage = Stage1Filter(settings=Settings(yolo_model_path=MODEL), use_dummy=False)
+    if stage.use_dummy:
+        return json.dumps({"error": "SigLIP 2 unavailable in container"})
+
+    prompts = [text for group in PROMPT_BANK.values() for text in group]
+    labels = [group for group, items in PROMPT_BANK.items() for _ in items]
+
+    records = []
+
+    def score(path: str, name: str, kind: str, subkind: str) -> None:
+        img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+        inputs = stage._processor(
+            text=prompts, images=img, padding="max_length", return_tensors="pt"
+        )
+        inputs = {key: value.to(stage.device) for key, value in inputs.items()}
+        with torch.no_grad():
+            logits = stage._model(**inputs).logits_per_image.squeeze(0)
+        records.append(
+            {
+                "name": name,
+                "kind": kind,
+                "subkind": subkind,
+                "width": img.size[0],
+                "height": img.size[1],
+                "variance": round(stage._calculate_image_variance(img), 3),
+                "lap_var": round(stage._calculate_laplacian_variance(img), 4),
+                "logits": [round(float(v), 5) for v in logits.tolist()],
+            }
+        )
+
+    for name, _ in _load_rows(limit_pos):
+        score(f"{BUNDLE}/images/{name}", name, "positive", "photo")
+
+    with open(f"{BUNDLE}/negatives_manifest.json", "r", encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    for row in manifest:
+        score(f"{BUNDLE}/{row['path']}", os.path.basename(row["path"]), "negative", row["kind"])
+        if len(records) % 50 == 0:
+            print(f"  scored {len(records)}", flush=True)
+
+    return json.dumps(
+        {"prompts": prompts, "labels": labels, "device": stage.device, "records": records}
+    )
+
+
+@app.local_entrypoint()
+def collect(limit_pos: int = 100, out: str = "stage1_gate_logits.json"):
+    payload = json.loads(collect_stage1_logits.remote(limit_pos=limit_pos))
+    if "error" in payload:
+        raise SystemExit(payload["error"])
+    with open(out, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2)
+    pos = sum(1 for r in payload["records"] if r["kind"] == "positive")
+    neg = sum(1 for r in payload["records"] if r["kind"] == "negative")
+    print(f"wrote {out}: {pos} positives, {neg} negatives, {len(payload['prompts'])} prompts")
 
 
 @app.local_entrypoint()
