@@ -12,3 +12,6 @@ dataset/
 # Local reference material: copyrighted papers, not redistributable.
 APA7/
 
+# Local telemetry database (runtime state, not source)
+data/
+

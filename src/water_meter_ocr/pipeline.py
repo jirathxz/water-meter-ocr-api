@@ -3,6 +3,7 @@ import time
 from typing import List, Optional
 from PIL import Image, ImageOps
 
+from water_meter_ocr import telemetry
 from water_meter_ocr.config import Settings
 from water_meter_ocr.rotation import RotationEstimate, RotationEstimator
 from water_meter_ocr.schemas import MeterReadingResult, OCRResponse
@@ -62,27 +63,30 @@ class WaterMeterPipeline:
 
     def _apply_rotation(
         self, roi_image: Image.Image, digits: List
-    ) -> tuple[Image.Image, List, float, str]:
+    ) -> tuple[Image.Image, List, float, str, float]:
         """Deskew the ROI when a significant tilt is found and the retry improves.
 
         Returns the (possibly rotated) ROI, its detections, the applied correction
-        angle, and the method that produced it.
+        angle, the method that produced it, and the milliseconds spent on rotation.
         """
+        started = time.perf_counter()
         if not self.settings.rotation_enabled:
-            return roi_image, digits, 0.0, "none"
+            return roi_image, digits, 0.0, "none", 0.0
 
         estimate: Optional[RotationEstimate] = self.rotation.estimate(
             roi_image, detections=digits, template=self._rotation_template
         )
         if estimate is None or abs(estimate.angle) < self.settings.rotation_min_angle:
-            return roi_image, digits, 0.0, "none"
+            elapsed = (time.perf_counter() - started) * 1000.0
+            return roi_image, digits, 0.0, "none", round(elapsed, 2)
 
         deskewed = self.rotation.deskew(roi_image, estimate.angle)
         refined = self.stage2.detect_digits(deskewed)
+        elapsed = (time.perf_counter() - started) * 1000.0
         if not self._is_better_detection(refined, digits):
-            return roi_image, digits, 0.0, "none"
+            return roi_image, digits, 0.0, "none", round(elapsed, 2)
 
-        return deskewed, refined, estimate.angle, estimate.method
+        return deskewed, refined, estimate.angle, estimate.method, round(elapsed, 2)
 
     def _decode_image_bytes(self, image_bytes: bytes) -> Optional[Image.Image]:
         """Safely decode and auto-orient image from raw byte buffer."""
@@ -100,7 +104,11 @@ class WaterMeterPipeline:
 
         # Stage 1: Verification & ROI
         s1_result = self.stage1.verify_and_locate(image)
+        stage1_ms = (time.perf_counter() - start_time) * 1000.0
+        telemetry.note(stage1_ms=round(stage1_ms, 2))
+
         if not s1_result.is_valid_meter:
+            telemetry.note(success=False, error_code="STAGE1_VERIFICATION_FAILED")
             return OCRResponse(
                 success=False,
                 data=None,
@@ -122,11 +130,22 @@ class WaterMeterPipeline:
 
         # Stage 2: YOLO26 Digit Detection, preceded by an in-plane rotation
         # correction when the counter is tilted (adapted from Alves et al., 2026).
+        stage2_start = time.perf_counter()
         digits = self.stage2.detect_digits(roi_image)
-        roi_image, digits, rotation_angle, rotation_method = self._apply_rotation(roi_image, digits)
+        roi_image, digits, rotation_angle, rotation_method, rotation_ms = self._apply_rotation(
+            roi_image, digits
+        )
+        stage2_ms = (time.perf_counter() - stage2_start) * 1000.0
+        telemetry.note(
+            stage2_ms=round(stage2_ms, 2),
+            rotation_ms=rotation_ms,
+            rotation_angle=round(rotation_angle, 2),
+            rotation_method=rotation_method,
+        )
 
         if not digits:
             latency_ms = (time.perf_counter() - start_time) * 1000.0
+            telemetry.note(success=False, error_code="NO_DIGITS_DETECTED")
             return OCRResponse(
                 success=False,
                 data=None,
@@ -159,11 +178,13 @@ class WaterMeterPipeline:
             rotation_method=rotation_method,
         )
 
+        telemetry.note(success=True, error_code=None)
         return OCRResponse(success=True, data=result, error=None, error_code=None)
 
     def process_image_bytes(self, image_bytes: bytes) -> OCRResponse:
         """Convenience method to process raw image bytes directly."""
         if not image_bytes:
+            telemetry.note(success=False, error_code="EMPTY_PAYLOAD")
             return OCRResponse(
                 success=False,
                 data=None,
@@ -173,6 +194,7 @@ class WaterMeterPipeline:
 
         image = self._decode_image_bytes(image_bytes)
         if image is None:
+            telemetry.note(success=False, error_code="INVALID_IMAGE_FORMAT")
             return OCRResponse(
                 success=False,
                 data=None,

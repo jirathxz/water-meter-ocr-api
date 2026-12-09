@@ -46,6 +46,16 @@ class Settings(BaseSettings):
     rotation_template_scale: float = 0.55
     rotation_max_side: int = 480
 
+    # Telemetry for the observability dashboard
+    telemetry_enabled: bool = True
+    telemetry_db_path: str = "data/telemetry.sqlite3"
+    telemetry_retention_days: int = 7
+    telemetry_env: str = "dev"
+    # SLO targets behind the error budget. Availability counts OCR paths only and
+    # treats 5xx as failure; a 200 with success=false is a declined reading, not one.
+    slo_availability: float = 0.99
+    slo_latency_p95_ms: float = 2000.0
+
     # API configuration
     max_upload_size_mb: int = 15
     host: str = "0.0.0.0"
