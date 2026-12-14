@@ -3,6 +3,7 @@ name = "water-meter-ocr"
 version = "0.1.0"
 description = "Water Meter OCR Service using SigLIP 2 and YOLO26 with FastAPI and Flask"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.110.0",

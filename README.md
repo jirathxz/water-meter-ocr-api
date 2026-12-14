@@ -846,18 +846,45 @@ lives in [apa7.md](apa7.md).
 - **OIML R 49-1:2024** — *Water meters for cold potable water and hot water, Part 1: Metrological and
   technical requirements.* International Organization of Legal Metrology. (Black = cubic metres, red =
   sub-multiples.)
-- Google Research — **SigLIP 2**: multilingual vision-language encoders with improved semantic understanding
-  and dense features. [`google/siglip2-base-patch16-224`](https://huggingface.co/google/siglip2-base-patch16-224)
-- Ultralytics — **YOLO26**: NMS-free end-to-end real-time object detection.
+- **Laroca, R., Araujo, A. B., Zanlorensi, L. A., de Almeida, E. C., & Menotti, D. (2021).** Towards
+  image-based automatic meter reading in unconstrained scenarios: A robust and efficient approach.
+  *IEEE Access*, *9*, 67569–67584. https://doi.org/10.1109/ACCESS.2021.3077415
+- **Liao, S., Zhou, P., Wang, L., & Su, S. (2019).** Reading digital numbers of water meter with deep learning
+  based object detector. In *PRCV 2019*, LNCS (Vol. 11858, pp. 280–291). Springer.
+  https://doi.org/10.1007/978-3-030-31726-3_24 — rolling-drum slot clustering.
+- **Liang, Y., Liao, Y., Li, S., Wang, Y., & Chen, X. (2022).** Research on water meter reading recognition
+  based on deep learning. *Scientific Reports*, *12*(1), Article 13248.
+  https://doi.org/10.1038/s41598-022-17255-3
+- **Salomon, G., Laroca, R., & Menotti, D. (2022).** Image-based automatic dial meter reading in
+  unconstrained scenarios. *Measurement*, *204*, Article 112025.
+  https://doi.org/10.1016/j.measurement.2022.112025
+- **Martinelli, F., Mercaldo, F., & Santone, A. (2023).** Water meter reading for smart grid monitoring.
+  *Sensors*, *23*(1), Article 75. https://doi.org/10.3390/s23010075
+- **Tschannen, M., Zhai, X., Beyer, L., Mustafa, B., Haris, M., & Houlsby, N. (2025).** *SigLIP 2:
+  Multilingual vision-language encoders with improved semantic understanding, localization, and dense
+  features* (arXiv:2502.14786). https://doi.org/10.48550/arXiv.2502.14786 —
+  [`google/siglip2-base-patch16-224`](https://huggingface.co/google/siglip2-base-patch16-224).
 - **Alves, T. S., Costa, J. B., Dutra, Y. B., Melo, T. E., Printes, A. L., & Torné, I. G. (2026).** Robust
   battery rotation estimation for industrial robotics using OpenCV and template matching. In Y. Iano et al.
   (Eds.), *Proceedings of the 11th Brazilian Technology Symposium (BTSym'25)* (pp. 51–60). Springer Nature
   Switzerland. https://doi.org/10.1007/978-3-032-24262-4_6 — source of the rotation estimation and deskew stage.
-- Liao et al. (2019); Martinelli et al. (2023) — rolling-drum digit resolution via spatial clustering and
-  confidence arbitration.
-- Rodriguez et al. (2014) — dual-range HSV red-hue thresholding.
-- Alfraheed (2024) — CIELAB `a*` opponent-chromaticity invariance under lighting casts.
-- Nguyen Van et al. (2025); Syahfahlevi et al. (2026) — colour-aware m³ / litre separation.
+- **Pech-Pacheco, J. L., Cristóbal, G., Chamorro-Martínez, J., & Fernández-Valdivia, J. (2000).** Diatom
+  autofocusing in brightfield microscopy: A comparative study. *ICPR 2000*, *3*, 314–317.
+  https://doi.org/10.1109/ICPR.2000.903548 — Laplacian variance blur gate.
+- **Otsu, N. (1979).** A threshold selection method from gray-level histograms. *IEEE Transactions on
+  Systems, Man, and Cybernetics*, *9*(1), 62–66. https://doi.org/10.1109/TSMC.1979.4310076
+- **Rodríguez, M., Berdugo, G., Jabba, D., Calle, M., & Jimeno, M. (2014).** HD_MR: A new algorithm for
+  number recognition in electrical meters. *Turkish Journal of Electrical Engineering & Computer Sciences*,
+  *22*(1), 87–96. https://doi.org/10.3906/elk-1202-34 — dual-range HSV red-hue thresholding.
+- **Alfraheed, M. (2024).** Computer vision-based method for digitizing the surface of the dial instrument
+  and tracking the pointer's movement. *Jordan Journal of Electrical Engineering*, *10*(3), 397–414.
+  https://doi.org/10.5455/jjee.204-1700170952 — CIELAB `a*` opponent-chromaticity invariance.
+- **Nguyen Van, B., et al. (2025).** Water meter reading based on text recognition techniques and deep
+  learning. *IEEE Access*, *13*, 41422–41434. https://doi.org/10.1109/ACCESS.2025.3547225
+- **Syahfahlevi, F. A., Sudianto, S., & Sa'adah, A. (2026).** Enhancing water meter digit recognition using
+  YOLO-OCR. *Engineering, Technology & Applied Science Research*, *16*(3), 34838–34846.
+  https://doi.org/10.48084/etasr.17291
+- **Ultralytics (2026)** — **YOLO26**: NMS-free end-to-end real-time object detection.
 
 Inspired by the open-source project
 [Andrii-Radyhin/OCR-Water-Meter](https://github.com/Andrii-Radyhin/OCR-Water-Meter).
@@ -866,7 +893,11 @@ Inspired by the open-source project
 
 ## License
 
-This repository does not currently include a `LICENSE` file, which means **all rights are reserved by
-default**. If you intend to use, modify, or redistribute this code — or to accept external contributions —
-add an explicit license (MIT and Apache-2.0 are the common choices for projects like this). Until then, please
-open an issue to discuss intended use.
+The source code in this repository is licensed under the **MIT License** — see [LICENSE](LICENSE) for the full
+text.
+
+**Third-party models and dependencies** retain their own upstream licenses:
+- **Ultralytics (`ultralytics`) / YOLO26**: licensed under **AGPL-3.0** (unless an Ultralytics Enterprise
+  license is obtained for closed-source commercial redistribution).
+- **Google SigLIP 2 (`google/siglip2-base-patch16-224`)**: **Apache-2.0**.
+- **FastAPI / React / Vite / Tailwind CSS**: **MIT**; **PyTorch**: **BSD-3-Clause**.
