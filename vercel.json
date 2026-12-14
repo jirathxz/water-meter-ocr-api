@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd dashboard && pnpm install",
+  "buildCommand": "cd dashboard && pnpm build",
+  "outputDirectory": "src/water_meter_ocr/static/dashboard",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://ji-nutthasit--water-meter-ocr-api-fastapi-app.us-east.modal.run/api/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://ji-nutthasit--water-meter-ocr-api-fastapi-app.us-east.modal.run/health"
+    },
+    {
+      "source": "/((?!api/|health).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
