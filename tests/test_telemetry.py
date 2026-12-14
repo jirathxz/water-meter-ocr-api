@@ -12,6 +12,7 @@ from water_meter_ocr.telemetry import (
     TelemetryStore,
     is_slo_path,
     percentile,
+    route_template,
     status_class,
 )
 
@@ -55,6 +56,67 @@ def test_health_and_telemetry_paths_are_excluded_from_slo():
     assert is_slo_path("/api/v1/ocr/water-meter/base64") is True
     assert is_slo_path("/health") is False
     assert is_slo_path("/api/v1/telemetry/summary") is False
+    # Device routes were silently treated as OCR paths by the old denylist, which
+    # made a healthy admin endpoint report 62% "reading rejections".
+    assert is_slo_path("/api/v1/devices") is False
+    assert is_slo_path("/api/v1/devices/abc12345/rotate") is False
+
+
+def test_route_template_collapses_identifier_segments():
+    assert route_template("/api/v1/devices/4b9e0391992848bd") == "/api/v1/devices/{id}"
+    assert route_template("/api/v1/devices/4b9e0391992848bd/rotate") == "/api/v1/devices/{id}/rotate"
+    assert route_template("/api/v1/ocr/water-meter") == "/api/v1/ocr/water-meter"
+    assert route_template("/health") == "/health"
+
+
+def test_device_routes_do_not_count_as_rejections(store):
+    """A 200 from an admin route carries no pipeline outcome, so it is not a refusal."""
+    store.record(rec(1_000, status=200, success=True))
+    store.record(rec(1_001, status=200, success=False, path="/api/v1/devices"))
+
+    summary = store.summary(since_ms=0)
+
+    assert summary["rejections"] == 0
+    assert summary["rejection_rate"] == 0.0
+    assert summary["ocr_requests"] == 1
+
+
+def test_endpoints_group_by_route_template(store):
+    """Every device id must not become its own row."""
+    store.record(rec(1_000, path="/api/v1/devices/aaaaaaaa11112222/rotate", success=False))
+    store.record(rec(1_001, path="/api/v1/devices/bbbbbbbb33334444/rotate", success=False))
+
+    table = store.endpoints(since_ms=0)
+
+    assert len(table) == 1
+    assert table[0]["path"] == "/api/v1/devices/{id}/rotate"
+    assert table[0]["requests"] == 2
+    # Not an OCR path, so it is not a refused reading.
+    assert table[0]["rejection_rate"] == 0.0
+
+
+def test_traces_filter_matches_a_route_template(store):
+    store.record(rec(1_000, path="/api/v1/devices/aaaaaaaa11112222/rotate"))
+    store.record(rec(1_001, path="/api/v1/ocr/water-meter"))
+
+    matched = store.traces(since_ms=0, path="/api/v1/devices/{id}/rotate")
+
+    assert matched["total"] == 1
+    assert matched["items"][0]["path_template"] == "/api/v1/devices/{id}/rotate"
+
+
+def test_series_latency_excludes_non_ocr_paths(store):
+    """Health checks must not flatter the reading-latency chart."""
+    store.record(rec(60_000, latency=800.0))
+    store.record(rec(61_000, latency=800.0))
+    for i in range(8):
+        store.record(rec(62_000 + i, latency=1.0, path="/health"))
+
+    series = store.series(since_ms=0, step_seconds=300, until_ms=600_000)
+    populated = [point for point in series["points"] if point["requests"] > 0][0]
+
+    assert populated["requests"] == 10      # traffic counts everything
+    assert populated["p95"] == 800.0        # latency counts only OCR
 
 
 def test_percentile_interpolates_and_handles_edge_cases():

@@ -71,3 +71,94 @@ def test_ocr_base64_endpoint():
     assert response.status_code == 200
     json_data = response.json()
     assert json_data["success"] is True
+
+
+def test_fastapi_validate_model():
+    client = TestClient(create_app(use_dummy=True))
+    response = client.post("/api/v1/model/validate")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["valid"] is True
+    assert data["dummy_mode"] is True
+    assert data["stage1"]["loaded"] is True
+    assert data["stage2"]["loaded"] is True
+    assert isinstance(data["check_ms"], (int, float))
+
+
+def test_fastapi_ocr_url_rejects_non_http_scheme():
+    client = TestClient(create_app(use_dummy=True))
+    response = client.post(
+        "/api/v1/ocr/water-meter/url",
+        json={"url": "file:///etc/passwd"},
+    )
+    assert response.status_code == 400
+
+
+def test_fastapi_ocr_url_reads_remote_image(monkeypatch):
+    client = TestClient(create_app(use_dummy=True))
+    arr = np.zeros((200, 200, 3), dtype=np.uint8)
+    arr[60:120, 40:160] = 200
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    class _FakeResp:
+        headers = {"content-type": "image/png"}
+        content = png_bytes
+
+        def raise_for_status(self):
+            return None
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url):
+            return _FakeResp()
+
+    monkeypatch.setattr("water_meter_ocr.api_fastapi.httpx.AsyncClient", _FakeClient)
+
+    response = client.post(
+        "/api/v1/ocr/water-meter/url",
+        json={"url": "https://example.com/meter.png"},
+    )
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+
+
+def test_fastapi_validate_benchmark_runs_on_dataset(tmp_path, monkeypatch):
+    ds = tmp_path / "dataset"
+    imgs = ds / "images"
+    imgs.mkdir(parents=True)
+    arr = np.zeros((160, 160, 3), dtype=np.uint8)
+    arr[40:100, 30:130] = 200
+    Image.fromarray(arr).save(imgs / "m1.jpg", format="JPEG")
+    (ds / "data.csv").write_text("photo_name,value\nm1.jpg,12.345\n", encoding="utf-8")
+
+    monkeypatch.chdir(tmp_path)
+    client = TestClient(create_app(use_dummy=True))
+    response = client.post(
+        "/api/v1/benchmark/validate",
+        json={"dataset_dir": "dataset", "sample_size": 5, "mode": "pipeline", "tolerance_m3": 0.05},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_tested"] == 1
+    assert data["total_available"] == 1
+    assert len(data["items"]) == 1
+    assert data["items"][0]["photo_name"] == "m1.jpg"
+
+
+def test_fastapi_validate_benchmark_rejects_outside_workspace():
+    client = TestClient(create_app(use_dummy=True))
+    response = client.post(
+        "/api/v1/benchmark/validate",
+        json={"dataset_dir": "../../etc"},
+    )
+    assert response.status_code == 400

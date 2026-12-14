@@ -20,6 +20,7 @@ Design notes that matter for correctness of the numbers shown on the dashboard:
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -33,7 +34,20 @@ STATUS_CLASSES = ("2xx", "3xx", "4xx", "5xx")
 _MAX_BUCKETS = 1500
 
 # Paths that never count toward availability or latency SLOs.
-_NON_SLO_PATH_PREFIXES = ("/health", "/api/v1/telemetry", "/docs", "/redoc", "/openapi.json")
+_OCR_PATH_PREFIX = "/api/v1/ocr"
+
+# An opaque identifier segment: a long hex run. Used to collapse route cardinality.
+_ID_SEGMENT = re.compile(r"^[0-9a-fA-F]{8,64}$")
+
+
+def route_template(path: str) -> str:
+    """Replace opaque id segments so route cardinality stays bounded.
+
+    /api/v1/devices/4b9e.../rotate and /api/v1/devices/c224.../rotate are the same
+    route. Without this, every device id adds its own row to the endpoint table.
+    """
+    parts = path.split("/")
+    return "/".join("{id}" if _ID_SEGMENT.match(part) else part for part in parts)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS request_log (
@@ -54,7 +68,8 @@ CREATE TABLE IF NOT EXISTS request_log (
     env             TEXT    NOT NULL DEFAULT 'dev',
     api_key_id      TEXT,
     device_id       TEXT,
-    device_name     TEXT
+    device_name     TEXT,
+    path_template   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_request_log_ts ON request_log (ts_ms);
 CREATE INDEX IF NOT EXISTS idx_request_log_path_ts ON request_log (path, ts_ms);
@@ -67,6 +82,7 @@ _LATE_COLUMNS = (
     ("api_key_id", "TEXT"),
     ("device_id", "TEXT"),
     ("device_name", "TEXT"),
+    ("path_template", "TEXT"),
 )
 
 
@@ -82,8 +98,14 @@ def status_class(status: int) -> str:
 
 
 def is_slo_path(path: str) -> bool:
-    """Whether a path counts toward the availability and latency SLOs."""
-    return not any(path.startswith(prefix) for prefix in _NON_SLO_PATH_PREFIXES)
+    """Whether a path belongs to the OCR surface.
+
+    This is an allowlist on purpose. A denylist silently admitted new routes: when
+    /api/v1/devices was added it was classified as an OCR path, so its 200s were
+    counted as declined readings and a healthy admin endpoint displayed as 62%
+    rejected. New routes must now opt in explicitly.
+    """
+    return path.startswith(_OCR_PATH_PREFIX)
 
 
 def percentile(values: List[float], fraction: float) -> float:
@@ -158,6 +180,15 @@ class TelemetryStore:
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_request_log_device_ts ON request_log (device_id, ts_ms)"
         )
+        # Backfill templates for rows written before the column existed.
+        stale = self._conn.execute(
+            "SELECT id, path FROM request_log WHERE path_template IS NULL"
+        ).fetchall()
+        if stale:
+            self._conn.executemany(
+                "UPDATE request_log SET path_template = ? WHERE id = ?",
+                [(route_template(row["path"]), row["id"]) for row in stale],
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -168,6 +199,7 @@ class TelemetryStore:
     def record(self, record: RequestRecord) -> None:
         payload = asdict(record)
         payload["success"] = 1 if record.success else 0
+        payload["path_template"] = route_template(record.path)
         with self._lock:
             self._conn.execute(
                 """
@@ -175,12 +207,12 @@ class TelemetryStore:
                     ts_ms, trace_id, method, path, status, latency_ms,
                     stage1_ms, stage2_ms, rotation_ms, rotation_angle,
                     rotation_method, success, error_code, env,
-                    api_key_id, device_id, device_name
+                    api_key_id, device_id, device_name, path_template
                 ) VALUES (
                     :ts_ms, :trace_id, :method, :path, :status, :latency_ms,
                     :stage1_ms, :stage2_ms, :rotation_ms, :rotation_angle,
                     :rotation_method, :success, :error_code, :env,
-                    :api_key_id, :device_id, :device_name
+                    :api_key_id, :device_id, :device_name, :path_template
                 )
                 """,
                 payload,
@@ -334,7 +366,10 @@ class TelemetryStore:
                 bucket["errors"] += 1
             if row["status"] == 200 and not row["success"] and is_slo_path(row["path"]):
                 bucket["rejections"] += 1
-            bucket["latencies"].append(row["latency_ms"])
+            # Latency stays OCR-scoped: a 1 ms /health response would otherwise
+            # flatter the reading-latency chart.
+            if is_slo_path(row["path"]):
+                bucket["latencies"].append(row["latency_ms"])
 
         points = []
         for stamp in sorted(buckets):
@@ -351,9 +386,10 @@ class TelemetryStore:
         rows = self._rows(since_ms, until_ms)
         grouped: Dict[str, Dict[str, Any]] = {}
         for row in rows:
+            template = row["path_template"] or route_template(row["path"])
             entry = grouped.setdefault(
-                row["path"],
-                {"path": row["path"], "requests": 0, "errors": 0, "rejections": 0, "latencies": []},
+                template,
+                {"path": template, "requests": 0, "errors": 0, "rejections": 0, "latencies": []},
             )
             entry["requests"] += 1
             if row["status"] >= 500:
@@ -453,7 +489,12 @@ class TelemetryStore:
             wanted = status_filter.lower()
             rows = [row for row in rows if status_class(row["status"]) == wanted]
         if path:
-            rows = [row for row in rows if row["path"] == path]
+            rows = [
+                row
+                for row in rows
+                if row["path"] == path
+                or (row["path_template"] or route_template(row["path"])) == path
+            ]
         if device_id:
             rows = [row for row in rows if row["device_id"] == device_id]
 
@@ -475,6 +516,7 @@ class TelemetryStore:
                     "success": bool(row["success"]),
                     "error_code": row["error_code"],
                     "device_name": row["device_name"],
+                    "path_template": row["path_template"] or route_template(row["path"]),
                 }
                 for row in window
             ],

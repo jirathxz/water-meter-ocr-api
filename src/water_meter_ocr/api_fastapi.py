@@ -1,14 +1,19 @@
 import asyncio
 import base64
+import csv
 import hmac
+import io
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
+from urllib.parse import urlparse
 
+import httpx
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from water_meter_ocr import telemetry
@@ -27,7 +32,12 @@ def should_record(path: str) -> bool:
     """
     if path == "/health":
         return True
-    return path.startswith("/api/") and not path.startswith("/api/v1/telemetry")
+    return (
+        path.startswith("/api/")
+        and not path.startswith("/api/v1/telemetry")
+        and not path.startswith("/api/v1/model")
+        and not path.startswith("/api/v1/benchmark")
+    )
 
 # Built dashboard assets (dashboard/ is built into this directory by `pnpm build`).
 _DASHBOARD_DIR = Path(__file__).parent / "static" / "dashboard"
@@ -55,6 +65,17 @@ def range_to_ms(value: str) -> int:
 
 class Base64OCRRequest(BaseModel):
     image_base64: str = Field(..., description="Base64-encoded image string (JPEG, PNG, WebP)")
+
+
+class UrlOCRRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=2048, description="HTTP/HTTPS URL of a water meter image")
+
+
+class BenchmarkRequest(BaseModel):
+    dataset_dir: str = Field(default="dataset", max_length=260)
+    sample_size: int = Field(default=10, ge=1, le=200)
+    mode: Literal["pipeline", "stage2"] = Field(default="pipeline")
+    tolerance_m3: float = Field(default=0.05, ge=0.0, le=10.0)
 
 
 class DeviceCreateRequest(BaseModel):
@@ -255,6 +276,220 @@ def create_app(
         return response
 
     @app.post(
+        "/api/v1/ocr/water-meter/url",
+        response_model=OCRResponse,
+        tags=["OCR"],
+        summary="Extract water meter reading from an image URL",
+    )
+    async def ocr_url(payload: UrlOCRRequest) -> OCRResponse:
+        parsed = urlparse(payload.url.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="URL must be a valid http:// or https:// address.",
+            )
+
+        max_bytes = cfg.max_upload_size_mb * 1024 * 1024
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+                resp = await client.get(payload.url.strip())
+                resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not fetch image URL: {exc}",
+            )
+
+        content_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if content_type and not (
+            content_type.startswith("image/") or content_type == "application/octet-stream"
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"URL did not return an image (content-type: '{content_type}').",
+            )
+
+        content = resp.content
+        if len(content) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Remote image exceeds {cfg.max_upload_size_mb}MB limit.",
+            )
+
+        return await asyncio.to_thread(pipe.process_image_bytes, content)
+
+    @app.post(
+        "/api/v1/model/validate",
+        tags=["System"],
+        summary="Validate Stage 1 (SigLIP 2) and Stage 2 (YOLO26) model readiness",
+    )
+    async def validate_model():
+        started = time.perf_counter()
+
+        def _probe():
+            buf = io.BytesIO()
+            Image.new("RGB", (64, 64), color=(18, 18, 18)).save(buf, format="PNG")
+            return pipe.process_image_bytes(buf.getvalue())
+
+        probe_error: Optional[str] = None
+        try:
+            await asyncio.to_thread(_probe)
+        except Exception as exc:
+            probe_error = str(exc)
+
+        elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        s1_loaded = bool(pipe.stage1._model is not None or pipe.stage1.use_dummy)
+        s2_loaded = bool(pipe.stage2._model is not None or pipe.stage2.use_dummy)
+        valid = probe_error is None and s1_loaded and s2_loaded
+
+        return {
+            "valid": valid,
+            "dummy_mode": bool(pipe.use_dummy or pipe.stage1.use_dummy or pipe.stage2.use_dummy),
+            "check_ms": elapsed_ms,
+            "error": probe_error,
+            "stage1": {
+                "loaded": s1_loaded,
+                "dummy": bool(pipe.stage1.use_dummy),
+                "model_id": cfg.siglip_model_id,
+                "device": getattr(pipe.stage1, "device", "cpu"),
+            },
+            "stage2": {
+                "loaded": s2_loaded,
+                "dummy": bool(pipe.stage2.use_dummy),
+                "model_path": cfg.yolo_model_path,
+            },
+            "rotation_enabled": bool(cfg.rotation_enabled),
+        }
+
+    @app.post(
+        "/api/v1/benchmark/validate",
+        tags=["System"],
+        summary="Run validation benchmark against annotated images in dataset/",
+    )
+    async def validate_benchmark(payload: BenchmarkRequest):
+        workspace_root = Path.cwd().resolve()
+        requested = Path(payload.dataset_dir)
+        dataset_path = requested.resolve() if requested.is_absolute() else (workspace_root / requested).resolve()
+        try:
+            dataset_path.relative_to(workspace_root)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="dataset_dir must stay within the workspace directory.",
+            )
+
+        csv_path = dataset_path / "data.csv"
+        images_dir = dataset_path / "images"
+        if not csv_path.is_file() or not images_dir.is_dir():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Dataset not found at '{dataset_path}' (requires data.csv and images/).",
+            )
+
+        def _run_bench():
+            with open(csv_path, "r", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+
+            selected = rows[: payload.sample_size]
+            total_tested = 0
+            exact_matches = 0
+            close_matches = 0
+            total_gt_digits = 0
+            correct_digits = 0
+            latencies: list[float] = []
+            items: list[dict] = []
+            started_all = time.perf_counter()
+
+            for row in selected:
+                photo_name = (row.get("photo_name") or "").strip()
+                img_path = images_dir / photo_name
+                if not photo_name or not img_path.is_file():
+                    continue
+                try:
+                    gt_val = float(row["value"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+
+                total_tested += 1
+                t0 = time.perf_counter()
+                pred_val = 0.0
+                pred_reading = ""
+                num_digits = 0
+                item_error: Optional[str] = None
+
+                if payload.mode == "stage2":
+                    from PIL import ImageOps
+
+                    img = ImageOps.exif_transpose(Image.open(img_path)).convert("RGB")
+                    digits = pipe.stage2.detect_digits(img)
+                    pred_reading, pred_val = pipe.stage2.assemble_reading(digits)
+                    num_digits = len(digits)
+                else:
+                    res = pipe.process_image_bytes(img_path.read_bytes())
+                    if res.success and res.data is not None:
+                        pred_val = float(res.data.numeric_value)
+                        pred_reading = res.data.raw_reading
+                        num_digits = len(res.data.digits)
+                    else:
+                        item_error = res.error_code or res.error or "rejected"
+
+                dt_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                latencies.append(dt_ms)
+
+                abs_err = round(abs(pred_val - gt_val), 4)
+                gt_fmt = f"{gt_val:.3f}"
+                pred_fmt = f"{pred_val:.3f}"
+                is_exact = item_error is None and ((abs_err < 1e-4) or (gt_fmt == pred_fmt))
+                is_close = item_error is None and (abs_err <= payload.tolerance_m3)
+
+                if is_exact:
+                    exact_matches += 1
+                if is_close:
+                    close_matches += 1
+
+                gt_digits = "".join(filter(str.isdigit, gt_fmt))
+                pred_digits = "".join(filter(str.isdigit, pred_fmt)) if item_error is None else ""
+                total_gt_digits += len(gt_digits)
+                correct_digits += sum(
+                    1 for c1, c2 in zip(reversed(gt_digits), reversed(pred_digits)) if c1 == c2
+                )
+
+                items.append(
+                    {
+                        "photo_name": photo_name,
+                        "ground_truth": gt_val,
+                        "predicted": round(pred_val, 3) if item_error is None else None,
+                        "pred_reading": pred_reading or "—",
+                        "abs_error": abs_err if item_error is None else None,
+                        "exact": is_exact,
+                        "close": is_close,
+                        "latency_ms": dt_ms,
+                        "num_digits": num_digits,
+                        "error": item_error,
+                    }
+                )
+
+            total_seconds = round(time.perf_counter() - started_all, 2)
+            return {
+                "dataset_dir": str(dataset_path),
+                "mode": payload.mode,
+                "tolerance_m3": payload.tolerance_m3,
+                "total_available": len(rows),
+                "total_tested": total_tested,
+                "exact_matches": exact_matches,
+                "close_matches": close_matches,
+                "mrr_exact_pct": round((exact_matches / total_tested) * 100.0, 1) if total_tested else 0.0,
+                "mrr_close_pct": round((close_matches / total_tested) * 100.0, 1) if total_tested else 0.0,
+                "crr_pct": round((correct_digits / total_gt_digits) * 100.0, 1) if total_gt_digits else 0.0,
+                "avg_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else 0.0,
+                "p95_latency_ms": telemetry.percentile(latencies, 0.95) if latencies else 0.0,
+                "total_seconds": total_seconds,
+                "items": items,
+            }
+
+        return await asyncio.to_thread(_run_bench)
+
+    @app.post(
         "/api/v1/ocr/water-meter/base64",
         response_model=OCRResponse,
         tags=["OCR"],
@@ -275,6 +510,220 @@ def create_app(
 
         response = await asyncio.to_thread(pipe.process_image_bytes, content)
         return response
+
+    @app.post(
+        "/api/v1/ocr/water-meter/url",
+        response_model=OCRResponse,
+        tags=["OCR"],
+        summary="Extract water meter reading from an image URL",
+    )
+    async def ocr_url(payload: UrlOCRRequest) -> OCRResponse:
+        parsed = urlparse(payload.url.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="URL must be a valid http:// or https:// address.",
+            )
+
+        max_bytes = cfg.max_upload_size_mb * 1024 * 1024
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+                resp = await client.get(payload.url.strip())
+                resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not fetch image URL: {exc}",
+            )
+
+        content_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if content_type and not (
+            content_type.startswith("image/") or content_type == "application/octet-stream"
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"URL did not return an image (content-type: '{content_type}').",
+            )
+
+        content = resp.content
+        if len(content) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Remote image exceeds {cfg.max_upload_size_mb}MB limit.",
+            )
+
+        return await asyncio.to_thread(pipe.process_image_bytes, content)
+
+    @app.post(
+        "/api/v1/model/validate",
+        tags=["System"],
+        summary="Validate Stage 1 (SigLIP 2) and Stage 2 (YOLO26) model readiness",
+    )
+    async def validate_model():
+        started = time.perf_counter()
+
+        def _probe():
+            buf = io.BytesIO()
+            Image.new("RGB", (64, 64), color=(18, 18, 18)).save(buf, format="PNG")
+            return pipe.process_image_bytes(buf.getvalue())
+
+        probe_error: Optional[str] = None
+        try:
+            await asyncio.to_thread(_probe)
+        except Exception as exc:
+            probe_error = str(exc)
+
+        elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        s1_loaded = bool(pipe.stage1._model is not None or pipe.stage1.use_dummy)
+        s2_loaded = bool(pipe.stage2._model is not None or pipe.stage2.use_dummy)
+        valid = probe_error is None and s1_loaded and s2_loaded
+
+        return {
+            "valid": valid,
+            "dummy_mode": bool(pipe.use_dummy or pipe.stage1.use_dummy or pipe.stage2.use_dummy),
+            "check_ms": elapsed_ms,
+            "error": probe_error,
+            "stage1": {
+                "loaded": s1_loaded,
+                "dummy": bool(pipe.stage1.use_dummy),
+                "model_id": cfg.siglip_model_id,
+                "device": getattr(pipe.stage1, "device", "cpu"),
+            },
+            "stage2": {
+                "loaded": s2_loaded,
+                "dummy": bool(pipe.stage2.use_dummy),
+                "model_path": cfg.yolo_model_path,
+            },
+            "rotation_enabled": bool(cfg.rotation_enabled),
+        }
+
+    @app.post(
+        "/api/v1/benchmark/validate",
+        tags=["System"],
+        summary="Run validation benchmark against annotated images in dataset/",
+    )
+    async def validate_benchmark(payload: BenchmarkRequest):
+        workspace_root = Path.cwd().resolve()
+        requested = Path(payload.dataset_dir)
+        dataset_path = requested.resolve() if requested.is_absolute() else (workspace_root / requested).resolve()
+        try:
+            dataset_path.relative_to(workspace_root)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="dataset_dir must stay within the workspace directory.",
+            )
+
+        csv_path = dataset_path / "data.csv"
+        images_dir = dataset_path / "images"
+        if not csv_path.is_file() or not images_dir.is_dir():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Dataset not found at '{dataset_path}' (requires data.csv and images/).",
+            )
+
+        def _run_bench():
+            with open(csv_path, "r", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+
+            selected = rows[: payload.sample_size]
+            total_tested = 0
+            exact_matches = 0
+            close_matches = 0
+            total_gt_digits = 0
+            correct_digits = 0
+            latencies: list[float] = []
+            items: list[dict] = []
+            started_all = time.perf_counter()
+
+            for row in selected:
+                photo_name = (row.get("photo_name") or "").strip()
+                img_path = images_dir / photo_name
+                if not photo_name or not img_path.is_file():
+                    continue
+                try:
+                    gt_val = float(row["value"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+
+                total_tested += 1
+                t0 = time.perf_counter()
+                pred_val = 0.0
+                pred_reading = ""
+                num_digits = 0
+                item_error: Optional[str] = None
+
+                if payload.mode == "stage2":
+                    from PIL import ImageOps
+
+                    img = ImageOps.exif_transpose(Image.open(img_path)).convert("RGB")
+                    digits = pipe.stage2.detect_digits(img)
+                    pred_reading, pred_val = pipe.stage2.assemble_reading(digits)
+                    num_digits = len(digits)
+                else:
+                    res = pipe.process_image_bytes(img_path.read_bytes())
+                    if res.success and res.data is not None:
+                        pred_val = float(res.data.numeric_value)
+                        pred_reading = res.data.raw_reading
+                        num_digits = len(res.data.digits)
+                    else:
+                        item_error = res.error_code or res.error or "rejected"
+
+                dt_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                latencies.append(dt_ms)
+
+                abs_err = round(abs(pred_val - gt_val), 4)
+                gt_fmt = f"{gt_val:.3f}"
+                pred_fmt = f"{pred_val:.3f}"
+                is_exact = item_error is None and ((abs_err < 1e-4) or (gt_fmt == pred_fmt))
+                is_close = item_error is None and (abs_err <= payload.tolerance_m3)
+
+                if is_exact:
+                    exact_matches += 1
+                if is_close:
+                    close_matches += 1
+
+                gt_digits = "".join(filter(str.isdigit, gt_fmt))
+                pred_digits = "".join(filter(str.isdigit, pred_fmt)) if item_error is None else ""
+                total_gt_digits += len(gt_digits)
+                correct_digits += sum(
+                    1 for c1, c2 in zip(reversed(gt_digits), reversed(pred_digits)) if c1 == c2
+                )
+
+                items.append(
+                    {
+                        "photo_name": photo_name,
+                        "ground_truth": gt_val,
+                        "predicted": round(pred_val, 3) if item_error is None else None,
+                        "pred_reading": pred_reading or "—",
+                        "abs_error": abs_err if item_error is None else None,
+                        "exact": is_exact,
+                        "close": is_close,
+                        "latency_ms": dt_ms,
+                        "num_digits": num_digits,
+                        "error": item_error,
+                    }
+                )
+
+            total_seconds = round(time.perf_counter() - started_all, 2)
+            return {
+                "dataset_dir": str(dataset_path),
+                "mode": payload.mode,
+                "tolerance_m3": payload.tolerance_m3,
+                "total_available": len(rows),
+                "total_tested": total_tested,
+                "exact_matches": exact_matches,
+                "close_matches": close_matches,
+                "mrr_exact_pct": round((exact_matches / total_tested) * 100.0, 1) if total_tested else 0.0,
+                "mrr_close_pct": round((close_matches / total_tested) * 100.0, 1) if total_tested else 0.0,
+                "crr_pct": round((correct_digits / total_gt_digits) * 100.0, 1) if total_gt_digits else 0.0,
+                "avg_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else 0.0,
+                "p95_latency_ms": telemetry.percentile(latencies, 0.95) if latencies else 0.0,
+                "total_seconds": total_seconds,
+                "items": items,
+            }
+
+        return await asyncio.to_thread(_run_bench)
 
     # -- telemetry read API ------------------------------------------------ #
 
@@ -485,11 +934,17 @@ def create_app(
             )
         return {"deleted": True, "device_id": device_id}
 
-    # Serve the built observability dashboard. Skipped when the assets have not been
-    # built, so the API still runs from a fresh clone without Node installed.
+    # Serve the built observability dashboard at /. Keep /dashboard/ redirecting
+    # to / so older links and bookmarks keep working. Skipped when the assets
+    # have not been built, so the API still runs from a fresh clone without Node.
     if _DASHBOARD_DIR.is_dir():
+        @app.get("/dashboard", include_in_schema=False)
+        @app.get("/dashboard/", include_in_schema=False)
+        async def dashboard_redirect():
+            return RedirectResponse(url="/", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+
         app.mount(
-            "/dashboard",
+            "/",
             StaticFiles(directory=str(_DASHBOARD_DIR), html=True),
             name="dashboard",
         )

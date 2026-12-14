@@ -6,18 +6,30 @@
   <title>Water Meter OCR — API Test Bench</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg-page: #f8fafc;
+      color-scheme: light;
+      --bg-page: #ffffff;
       --bg-card: #ffffff;
-      --text-main: #0f172a;
-      --text-muted: #64748b;
-      --border-color: #e2e8f0;
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
-      --danger: #ef4444;
-      --success: #10b981;
+      --bg-muted: #f4f4f5;
+      --bg-subtle: #fafafa;
+      --text-main: #09090b;
+      --text-muted: #71717a;
+      --text-dim: #a1a1aa;
+      --border-color: #e4e4e7;
+      --border-strong: #d4d4d8;
+      --primary: #18181b;
+      --primary-hover: #27272a;
+      --primary-fg: #fafafa;
+      --danger: #e11d48;
+      --danger-soft: #fff1f2;
+      --danger-border: #fecdd3;
+      --success: #16a34a;
+      --success-soft: #f0fdf4;
+      --success-border: #bbf7d0;
+      --ring: #18181b;
+      --radius: 8px;
     }
 
     * {
@@ -27,15 +39,22 @@
     }
 
     body {
-      font-family: 'Prompt', 'Inter', -apple-system, sans-serif;
+      font-family: 'Prompt', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       background-color: var(--bg-page);
       color: var(--text-main);
       line-height: 1.5;
-      padding: 24px;
+      padding: 28px 24px;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .num {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
     }
 
     .container {
-      max-width: 1200px;
+      max-width: 1240px;
       margin: 0 auto;
     }
 
@@ -43,48 +62,55 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 20px;
+      gap: 16px;
+      padding-bottom: 18px;
       border-bottom: 1px solid var(--border-color);
       margin-bottom: 24px;
     }
 
     .header-title h1 {
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 600;
+      letter-spacing: -0.02em;
       color: var(--text-main);
     }
 
     .header-title p {
       font-size: 13px;
       color: var(--text-muted);
+      margin-top: 2px;
     }
 
     .badge-status {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
       font-size: 12px;
       font-weight: 500;
       padding: 4px 10px;
-      background-color: #f1f5f9;
+      background-color: var(--bg-card);
+      color: var(--text-main);
       border: 1px solid var(--border-color);
-      border-radius: 4px;
+      border-radius: 9999px;
+      white-space: nowrap;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
     }
 
     .status-dot {
-      width: 8px;
-      height: 8px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background-color: var(--success);
     }
 
     .grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 24px;
+      grid-template-columns: 5fr 7fr;
+      gap: 20px;
+      align-items: stretch;
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 960px) {
       .grid {
         grid-template-columns: 1fr;
       }
@@ -93,13 +119,18 @@
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
-      border-radius: 8px;
+      border-radius: 10px;
       padding: 20px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
     }
 
     .card-title {
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-main);
       margin-bottom: 14px;
       display: flex;
       justify-content: space-between;
@@ -108,18 +139,38 @@
 
     /* Dropzone */
     .dropzone {
-      border: 2px dashed var(--border-color);
-      border-radius: 6px;
-      padding: 32px 16px;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 40px 20px;
       text-align: center;
       cursor: pointer;
-      background-color: #fafafa;
-      transition: border-color 0.15s ease;
+      background-color: var(--bg-subtle);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      outline: none;
     }
 
     .dropzone:hover, .dropzone.dragover {
       border-color: var(--primary);
-      background-color: #f0f7ff;
+      background-color: var(--bg-muted);
+    }
+
+    .dropzone:focus-visible {
+      box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--ring);
+    }
+
+    .dropzone svg {
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      transition: color 0.15s ease;
+    }
+
+    .dropzone:hover svg, .dropzone.dragover svg {
+      color: var(--text-main);
     }
 
     .dropzone input[type="file"] {
@@ -127,20 +178,26 @@
     }
 
     .dropzone p {
-      font-size: 14px;
+      font-size: 13px;
       color: var(--text-muted);
-      margin-top: 8px;
+    }
+
+    .dropzone strong {
+      color: var(--text-main);
+      font-weight: 500;
     }
 
     .btn {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       font-family: inherit;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 500;
-      padding: 8px 16px;
-      color: #fff;
+      padding: 8px 14px;
+      color: var(--primary-fg);
       background-color: var(--primary);
-      border: none;
+      border: 1px solid var(--primary);
       border-radius: 6px;
       cursor: pointer;
       transition: background-color 0.15s ease;
@@ -151,7 +208,7 @@
     }
 
     .btn:disabled {
-      background-color: #94a3b8;
+      opacity: 0.5;
       cursor: not-allowed;
     }
 
@@ -159,8 +216,9 @@
     .canvas-container {
       margin-top: 16px;
       position: relative;
-      background-color: #000;
-      border-radius: 6px;
+      background-color: #09090b;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
       overflow: hidden;
       display: none;
       max-height: 480px;
@@ -176,18 +234,19 @@
 
     /* Results */
     .result-reading {
-      background-color: #f8fafc;
+      background-color: var(--bg-subtle);
       border: 1px solid var(--border-color);
-      border-radius: 6px;
-      padding: 16px;
-      margin-bottom: 16px;
+      border-radius: var(--radius);
+      padding: 18px 16px;
+      margin-bottom: 14px;
       text-align: center;
     }
 
     .reading-label {
-      font-size: 12px;
+      font-size: 11px;
+      font-weight: 500;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.06em;
       color: var(--text-muted);
       margin-bottom: 4px;
     }
@@ -195,110 +254,155 @@
     .reading-value {
       font-size: 36px;
       font-weight: 700;
-      letter-spacing: 1px;
+      letter-spacing: -0.02em;
       color: var(--text-main);
-      font-family: 'Inter', monospace;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
     }
 
     .reading-unit {
-      font-size: 16px;
+      font-size: 15px;
       color: var(--text-muted);
       font-weight: 400;
-      margin-left: 4px;
+      margin-left: 6px;
     }
 
     .stats-row {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 12px;
-      margin-bottom: 16px;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 600px) {
+      .stats-row {
+        grid-template-columns: 1fr;
+      }
     }
 
     .stat-box {
       border: 1px solid var(--border-color);
-      border-radius: 6px;
+      border-radius: var(--radius);
       padding: 12px;
       text-align: center;
-      background: #ffffff;
+      background: var(--bg-card);
     }
 
     .stat-title {
       font-size: 11px;
+      font-weight: 500;
       color: var(--text-muted);
       text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
 
     .stat-val {
       font-size: 16px;
       font-weight: 600;
-      margin-top: 2px;
+      margin-top: 4px;
+      color: var(--text-main);
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
     }
 
     /* Table */
+    .section-subtitle {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-main);
+      margin-bottom: 8px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      background: var(--bg-card);
+    }
+
     table {
       width: 100%;
       border-collapse: collapse;
       font-size: 13px;
-      margin-top: 12px;
     }
 
     th, td {
-      padding: 8px 12px;
+      padding: 9px 12px;
       text-align: left;
       border-bottom: 1px solid var(--border-color);
     }
 
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody tr:hover {
+      background-color: var(--bg-subtle);
+    }
+
     th {
       color: var(--text-muted);
-      font-weight: 500;
-      background-color: #f8fafc;
-    }
-
-    .pill {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 4px;
       font-size: 11px;
       font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      background-color: var(--bg-subtle);
     }
 
-    .pill-int {
-      background-color: #f1f5f9;
-      color: #334155;
+    .dial-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-main);
     }
 
-    .pill-dec {
-      background-color: #fee2e2;
-      color: #b91c1c;
+    .dial-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dial-dot-int {
+      background-color: var(--text-main);
+    }
+
+    .dial-dot-dec {
+      background-color: var(--danger);
+    }
+
+    .dial-label-dec {
+      color: #be123c;
     }
 
     /* Alerts */
     .alert {
-      padding: 12px;
-      border-radius: 6px;
+      padding: 12px 14px;
+      border-radius: var(--radius);
       font-size: 13px;
       margin-top: 14px;
       display: none;
     }
 
     .alert-error {
-      background-color: #fef2f2;
-      color: #991b1b;
-      border: 1px solid #fecaca;
+      background-color: var(--danger-soft);
+      color: #be123c;
+      border: 1px solid var(--danger-border);
     }
 
     .alert-info {
-      background-color: #f0fdf4;
-      color: #166534;
-      border: 1px solid #bbf7d0;
+      background-color: var(--success-soft);
+      color: #15803d;
+      border: 1px solid var(--success-border);
     }
 
     /* Raw JSON */
     details {
-      margin-top: 16px;
+      margin-top: auto;
+      padding-top: 16px;
       font-size: 12px;
-      border-top: 1px solid var(--border-color);
-      padding-top: 12px;
     }
 
     summary {
@@ -306,16 +410,34 @@
       color: var(--text-muted);
       font-weight: 500;
       margin-bottom: 8px;
+      user-select: none;
+      outline: none;
+    }
+
+    summary:hover {
+      color: var(--text-main);
+    }
+
+    summary:focus-visible {
+      box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--ring);
+      border-radius: 4px;
     }
 
     pre {
-      background: #f8fafc;
+      background: var(--bg-subtle);
       padding: 12px;
-      border-radius: 6px;
+      border-radius: var(--radius);
       border: 1px solid var(--border-color);
       overflow-x: auto;
-      font-family: monospace;
-      color: #334155;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 12px;
+      color: var(--text-main);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
@@ -325,10 +447,6 @@
       <div class="header-title">
         <h1>Water Meter OCR Test Bench</h1>
         <p>Two-Stage Automated Meter Reading (SigLIP 2 + YOLO26) via Flask</p>
-      </div>
-      <div class="badge-status">
-        <span class="status-dot"></span>
-        <span>Service Ready</span>
       </div>
     </header>
 
@@ -340,10 +458,15 @@
           <span id="loadingSpinner" style="display:none; font-size: 12px; color: var(--primary);">กำลังประมวลผล...</span>
         </div>
 
-        <div class="dropzone" id="dropzone">
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload water meter image">
           <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
           <p><strong>คลิกเพื่อเลือกภาพ</strong> หรือลากไฟล์มาวางที่นี่</p>
-          <p style="font-size: 12px;">รองรับ JPEG, PNG, WebP (สูงสุด 15MB)</p>
+          <p style="font-size: 12px; color: var(--text-dim);">รองรับ JPEG, PNG, WebP (สูงสุด 15MB)</p>
         </div>
 
         <div class="alert alert-error" id="errorAlert"></div>
@@ -383,24 +506,26 @@
         </div>
 
         <div>
-          <div style="font-size: 13px; font-weight: 600; margin-bottom: 6px;">รายละเอียดย่อยแต่ละหลัก (Color-Separated: HSV + CIELAB a*)</div>
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Digit</th>
-                <th>Dial Color / Unit</th>
-                <th>Redness</th>
-                <th>Conf.</th>
-                <th>Coordinates [x1, y1, x2, y2]</th>
-              </tr>
-            </thead>
-            <tbody id="digitsTableBody">
-              <tr>
-                <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px;">ยังไม่มีข้อมูลผลการตรวจจับ</td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="section-subtitle">รายละเอียดย่อยแต่ละหลัก (Color-Separated: HSV + CIELAB a*)</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Digit</th>
+                  <th>Dial Color / Unit</th>
+                  <th>Redness</th>
+                  <th>Conf.</th>
+                  <th>Coordinates [x1, y1, x2, y2]</th>
+                </tr>
+              </thead>
+              <tbody id="digitsTableBody">
+                <tr>
+                  <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 28px;">ยังไม่มีข้อมูลผลการตรวจจับ</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <details>
@@ -521,15 +646,15 @@
       // Render table
       if (data.digits && data.digits.length > 0) {
         digitsTableBody.innerHTML = data.digits.map((d, idx) => {
-          const typePill = d.is_decimal
-            ? `<span class="pill pill-dec">Red (Liter)</span>`
-            : `<span class="pill pill-int">Black (m³)</span>`;
+          const typeLabel = d.is_decimal
+            ? `<span class="dial-label dial-label-dec"><span class="dial-dot dial-dot-dec"></span>Red (Liter)</span>`
+            : `<span class="dial-label"><span class="dial-dot dial-dot-int"></span>Black (m³)</span>`;
           const redness = typeof d.redness_score === 'number' ? d.redness_score.toFixed(2) : '0.00';
           return `
             <tr>
               <td>${idx + 1}</td>
               <td><strong>${d.digit}</strong></td>
-              <td>${typePill}</td>
+              <td>${typeLabel}</td>
               <td>${redness}</td>
               <td>${(d.confidence * 100).toFixed(1)}%</td>
               <td style="font-family: monospace;">[${d.bbox.join(', ')}]</td>
