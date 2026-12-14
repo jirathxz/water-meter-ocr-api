@@ -27,3 +27,10 @@ export function formatClock(tsMs: number): string {
 export function formatDateTime(tsMs: number): string {
   return new Date(tsMs).toLocaleString("en-GB", { hour12: false });
 }
+
+export function formatRelativeTime(tsMs: number, nowMs = Date.now()): string {
+  const diff = Math.max(0, nowMs - tsMs);
+  if (diff < 60_000) return `${Math.max(1, Math.floor(diff / 1000))}s ago`;
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  return formatClock(tsMs);
+}

@@ -1,6 +1,5 @@
 import {
   Activity,
-  Bot,
   ChevronsLeft,
   ChevronsRight,
   FlaskConical,
@@ -10,7 +9,6 @@ import {
   Moon,
   RefreshCw,
   Search,
-  ShieldAlert,
   Sun,
 } from "lucide-react";
 import type * as React from "react";
@@ -22,106 +20,114 @@ import { cn } from "@/lib/utils";
 export type View = "overview" | "endpoints" | "traces" | "test" | "devices";
 
 const OBSERVE: { id: View; label: string; icon: React.ElementType }[] = [
-  { id: "overview", label: "Overview", icon: Gauge },
-  { id: "endpoints", label: "Endpoints", icon: Activity },
-  { id: "traces", label: "Traces", icon: ListTree },
-  { id: "test", label: "Test", icon: FlaskConical },
+  { id: "overview", label: "ภาพรวม", icon: Gauge },
+  { id: "endpoints", label: "เส้นทาง API", icon: Activity },
+  { id: "traces", label: "บันทึกคำขอ", icon: ListTree },
+  { id: "test", label: "ทดสอบอ่านค่า", icon: FlaskConical },
 ];
 
 const MANAGE: { id: View; label: string; icon: React.ElementType }[] = [
-  { id: "devices", label: "Devices & Keys", icon: HardDrive },
+  { id: "devices", label: "อุปกรณ์และคีย์", icon: HardDrive },
 ];
-
-// Listed but not built. Shown disabled rather than omitted, so the scope decision
-// is visible in the product and not only in the plan document.
-const NOT_IN_V1 = [{ label: "Alerts & SLOs", icon: ShieldAlert }, { label: "Audit Logs", icon: Bot }];
 
 export function Sidebar({
   collapsed,
   onToggle,
   view,
   onNavigate,
+  env,
 }: {
   collapsed: boolean;
   onToggle: () => void;
   view: View;
   onNavigate: (view: View) => void;
+  env?: string;
 }) {
   return (
     <aside
       className={cn(
-        "sticky top-0 flex h-screen shrink-0 flex-col border-r border-border bg-card transition-[width] duration-150",
-        collapsed ? "w-14" : "w-56",
+        "sticky top-0 hidden h-screen shrink-0 flex-col bg-card/75 transition-[width] duration-150 md:flex",
+        collapsed ? "w-14" : "w-52",
       )}
     >
-      <div className={cn("flex h-12 items-center gap-2 border-b border-border px-3", collapsed && "justify-center px-0")}>
-        <div className="grid h-6 w-6 place-items-center rounded bg-primary text-[10px] font-bold text-primary-foreground">
-          WM
-        </div>
-        {!collapsed && (
+      <div className={cn("flex h-12 items-center px-3.5", collapsed && "justify-center px-0")}>
+        {collapsed ? (
+          <span className="text-xs font-semibold tracking-wider text-foreground">OCR</span>
+        ) : (
           <div className="min-w-0">
-            <div className="truncate text-xs font-semibold leading-tight">Water Meter OCR</div>
-            <div className="truncate text-[10px] leading-tight text-muted-foreground">Observability</div>
+            <div className="truncate text-sm font-semibold tracking-tight leading-tight text-foreground">
+              Water Meter OCR
+            </div>
+            <div className="truncate text-2xs leading-tight text-muted-foreground">
+              ระบบสังเกตการณ์
+            </div>
           </div>
         )}
       </div>
 
-      <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3">
-        <NavGroup title="Observe" collapsed={collapsed}>
-          {OBSERVE.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => onNavigate(id)}
-              title={collapsed ? label : undefined}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors",
-                view === id
-                  ? "bg-secondary font-medium text-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                collapsed && "justify-center px-0",
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              {!collapsed && <span className="truncate">{label}</span>}
-            </button>
-          ))}
+      <nav className="flex-1 space-y-3 overflow-y-auto px-2 py-3">
+        <NavGroup title="ติดตามระบบ" collapsed={collapsed}>
+          {OBSERVE.map(({ id, label, icon: Icon }) => {
+            const active = view === id;
+            return (
+              <button
+                key={id}
+                onClick={() => onNavigate(id)}
+                title={collapsed ? label : undefined}
+                className={cn(
+                  "relative flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors",
+                  active
+                    ? "bg-secondary font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+                  collapsed && "justify-center px-0",
+                )}
+              >
+                {active && !collapsed && (
+                  <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-primary" />
+                )}
+                <Icon className="h-4 w-4 shrink-0" />
+                {!collapsed && <span className="truncate">{label}</span>}
+              </button>
+            );
+          })}
         </NavGroup>
 
-        <NavGroup title="Manage" collapsed={collapsed}>
-          {MANAGE.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => onNavigate(id)}
-              title={collapsed ? label : undefined}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors",
-                view === id
-                  ? "bg-secondary font-medium text-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                collapsed && "justify-center px-0",
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              {!collapsed && <span className="truncate">{label}</span>}
-            </button>
-          ))}
-          {NOT_IN_V1.map(({ label, icon: Icon }) => (
-            <div
-              key={label}
-              title={collapsed ? `${label} — not in v1` : undefined}
-              className={cn(
-                "flex w-full cursor-not-allowed items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted-foreground/50",
-                collapsed && "justify-center px-0",
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              {!collapsed && <span className="truncate">{label}</span>}
-            </div>
-          ))}
+        <NavGroup title="จัดการระบบ" collapsed={collapsed}>
+          {MANAGE.map(({ id, label, icon: Icon }) => {
+            const active = view === id;
+            return (
+              <button
+                key={id}
+                onClick={() => onNavigate(id)}
+                title={collapsed ? label : undefined}
+                className={cn(
+                  "relative flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors",
+                  active
+                    ? "bg-secondary font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+                  collapsed && "justify-center px-0",
+                )}
+              >
+                {active && !collapsed && (
+                  <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-primary" />
+                )}
+                <Icon className="h-4 w-4 shrink-0" />
+                {!collapsed && <span className="truncate">{label}</span>}
+              </button>
+            );
+          })}
         </NavGroup>
       </nav>
 
-      <div className="border-t border-border p-2">
+      <div className="space-y-1.5 p-2.5">
+        {!collapsed && (
+          <div className="flex items-center justify-between px-1.5 text-2xs text-muted-foreground">
+            <Badge tone="info" className="num">
+              {env || "local"}
+            </Badge>
+            <span className="num">v0.1.0</span>
+          </div>
+        )}
         <Button variant="ghost" size="sm" className="w-full justify-center" onClick={onToggle}>
           {collapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
           {!collapsed && <span className="ml-1 text-xs text-muted-foreground">⌘B</span>}
@@ -143,7 +149,7 @@ function NavGroup({
   return (
     <div>
       {!collapsed && (
-        <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+        <div className="px-2.5 pb-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground/70">
           {title}
         </div>
       )}
@@ -154,6 +160,7 @@ function NavGroup({
 
 export function Topbar({
   view,
+  onNavigate,
   env,
   range,
   onRangeChange,
@@ -169,6 +176,7 @@ export function Topbar({
   onToggleTheme,
 }: {
   view: View;
+  onNavigate: (view: View) => void;
   env?: string;
   range: RangeKey;
   onRangeChange: (r: RangeKey) => void;
@@ -185,37 +193,51 @@ export function Topbar({
 }) {
   const label =
     view === "overview"
-      ? "Overview"
+      ? "ภาพรวม"
       : view === "endpoints"
-        ? "Endpoints"
+        ? "เส้นทาง API"
         : view === "traces"
-          ? "Traces"
+          ? "บันทึกคำขอ"
           : view === "test"
-            ? "Test"
-            : "Devices & Keys";
+            ? "ทดสอบอ่านค่า"
+            : "อุปกรณ์และคีย์";
+  const allViews = [...OBSERVE, ...MANAGE];
   return (
-    <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur">
-      <div className="flex min-w-0 items-center gap-2 text-[13px]">
-        <span className="text-muted-foreground">Observability</span>
-        <span className="text-muted-foreground/40">/</span>
-        <span className="font-medium">{label}</span>
+    <header className="sticky top-0 z-30 flex min-h-12 flex-wrap items-center justify-between gap-2 bg-background/80 px-4 py-1.5 backdrop-blur-md">
+      <div className="flex min-w-0 items-center gap-2 text-sm">
+        <span className="hidden text-muted-foreground sm:inline">Water Meter OCR</span>
+        <span className="hidden text-muted-foreground/40 sm:inline">/</span>
+        <span className="truncate font-medium">{label}</span>
         {env && (
-          <Badge tone="info" className="num ml-1" title="Environment declared by the server">
+          <Badge tone="info" className="num ml-1" title="สภาพแวดล้อมของเซิร์ฟเวอร์">
             {env}
           </Badge>
         )}
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <div className="flex items-center rounded-md border border-border p-0.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select
+          value={view}
+          onChange={(event) => onNavigate(event.target.value as View)}
+          aria-label="เลือกหน้า"
+          className="h-7 cursor-pointer rounded-lg bg-secondary/70 px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring md:hidden"
+        >
+          {allViews.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+
+        <div className="flex items-center rounded-lg bg-secondary/70 p-0.5">
           {RANGES.map((key) => (
             <button
               key={key}
               onClick={() => onRangeChange(key)}
               className={cn(
-                "num rounded px-2 py-0.5 text-[11px] transition-colors",
+                "num cursor-pointer rounded-md px-2 py-0.5 text-2xs transition-colors",
                 range === key
-                  ? "bg-secondary font-medium text-foreground"
+                  ? "bg-card font-medium text-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -228,7 +250,7 @@ export function Topbar({
           variant={live ? "subtle" : "outline"}
           size="sm"
           onClick={() => onLiveChange(!live)}
-          title={live ? "Pause auto-refresh" : "Resume auto-refresh"}
+          title={live ? "หยุดรีเฟรชอัตโนมัติ" : "เปิดรีเฟรชอัตโนมัติ"}
         >
           <span
             className={cn(
@@ -236,35 +258,35 @@ export function Topbar({
               live ? "bg-ok" : "bg-muted-foreground/50",
             )}
           />
-          {live ? "Live" : "Paused"}
+          {live ? "สด" : "หยุด"}
         </Button>
 
         <select
           value={intervalSec}
           onChange={(event) => onIntervalChange(Number(event.target.value))}
-          className="num h-7 rounded-md border border-border bg-background px-1 text-[11px] text-muted-foreground"
-          aria-label="Refresh interval"
+          className="num h-7 cursor-pointer rounded-lg bg-secondary/70 px-1.5 text-2xs text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          aria-label="ความถี่ในการรีเฟรช"
         >
-          <option value={5}>5s</option>
-          <option value={30}>30s</option>
-          <option value={60}>60s</option>
+          <option value={5}>5วิ</option>
+          <option value={30}>30วิ</option>
+          <option value={60}>60วิ</option>
         </select>
 
-        <Button variant="outline" size="icon" onClick={onRefresh} title="Refresh now">
+        <Button variant="outline" size="icon" onClick={onRefresh} title="รีเฟรชตอนนี้">
           <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
         </Button>
 
-        <Button variant="outline" size="sm" onClick={onOpenPalette} title="Command palette">
+        <Button variant="outline" size="sm" onClick={onOpenPalette} title="ค้นหาด่วน">
           <Search className="mr-1 h-3.5 w-3.5" />
-          <span className="num text-[11px] text-muted-foreground">⌘K</span>
+          <span className="num text-2xs text-muted-foreground">⌘K</span>
         </Button>
 
-        <Button variant="outline" size="icon" onClick={onToggleTheme} title="Toggle theme">
+        <Button variant="outline" size="icon" onClick={onToggleTheme} title="สลับธีม">
           {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </Button>
 
-        <span className="num ml-1 hidden text-[11px] text-muted-foreground lg:inline">
-          {lastSynced ? `synced ${new Date(lastSynced).toLocaleTimeString("en-GB", { hour12: false })}` : "not synced"}
+        <span className="num ml-1 hidden text-2xs text-muted-foreground xl:inline">
+          {lastSynced ? `อัปเดต ${new Date(lastSynced).toLocaleTimeString("en-GB", { hour12: false })}` : "ยังไม่ซิงค์"}
         </span>
       </div>
     </header>

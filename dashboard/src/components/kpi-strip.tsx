@@ -2,6 +2,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle, Skeleton } from "@/components/ui";
 import type { SeriesPoint, Summary } from "@/lib/api";
+import { describeDelta, deltaTone } from "@/lib/metrics";
 import { cn, formatMs, formatNumber, formatPercent } from "@/lib/utils";
 
 function Sparkline({ values, tone }: { values: number[]; tone: string }) {
@@ -28,25 +29,32 @@ function Sparkline({ values, tone }: { values: number[]; tone: string }) {
   );
 }
 
-function Delta({ current, previous, invert = false }: { current: number; previous?: number; invert?: boolean }) {
-  if (previous === undefined || previous === null || !Number.isFinite(previous) || previous === 0) {
-    return (
-      <span className="num inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
-        <ArrowRight className="h-3 w-3" /> no baseline
-      </span>
-    );
-  }
-  const change = (current - previous) / previous;
-  const up = change > 0.0001;
-  const down = change < -0.0001;
-  const bad = invert ? up : down;
-  const tone = !up && !down ? "text-muted-foreground" : bad ? "text-warn" : "text-ok";
-  const Icon = up ? ArrowUpRight : down ? ArrowDownRight : ArrowRight;
+function Delta({
+  current,
+  previous,
+  invert = false,
+  isRatio = false,
+}: {
+  current: number;
+  previous?: number;
+  invert?: boolean;
+  isRatio?: boolean;
+}) {
+  const delta = describeDelta(current, previous, { isRatio });
+  const tone = deltaTone(delta, invert);
+  const Icon =
+    delta.direction === "up" ? ArrowUpRight : delta.direction === "down" ? ArrowDownRight : ArrowRight;
+
   return (
-    <span className={cn("num inline-flex items-center gap-0.5 text-[11px]", tone)}>
+    <span
+      className={cn(
+        "num inline-flex items-center gap-0.5 text-2xs",
+        tone === "warn" ? "text-warn" : "text-muted-foreground",
+      )}
+      title={`ช่วงก่อนหน้า: ${delta.previousLabel}`}
+    >
       <Icon className="h-3 w-3" />
-      {Math.abs(change * 100).toFixed(1)}%
-      <span className="text-muted-foreground/70">vs prev</span>
+      {delta.label}
     </span>
   );
 }
@@ -67,17 +75,17 @@ function KpiCard({
   footer?: React.ReactNode;
 }) {
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle className="truncate">{title}</CardTitle>
       </CardHeader>
-      <CardContent>
-        <div className="num text-xl font-semibold leading-tight tracking-tight">{value}</div>
-        <div className="mt-0.5 min-h-[16px]">{delta}</div>
+      <CardContent className="min-w-0">
+        <div className="metric truncate">{value}</div>
+        <div className="mt-1 min-h-[16px] truncate">{delta}</div>
         <div className="mt-1.5">
           <Sparkline values={spark} tone={tone} />
         </div>
-        {footer ? <div className="mt-1 text-[11px] text-muted-foreground">{footer}</div> : null}
+        {footer ? <div className="mt-1 truncate text-2xs text-muted-foreground">{footer}</div> : null}
       </CardContent>
     </Card>
   );
@@ -124,49 +132,49 @@ export function KpiStrip({
           : "text-ok";
 
   return (
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
       <KpiCard
-        title="Requests"
+        title="คำขอทั้งหมด"
         value={formatNumber(summary?.total_requests ?? 0)}
         delta={<Delta current={summary?.total_requests ?? 0} previous={previous?.total_requests} />}
         spark={points.map((p) => p.requests)}
         footer={<span className="num">{(summary?.rps ?? 0).toFixed(3)} req/s</span>}
       />
       <KpiCard
-        title="Server error rate"
+        title="อัตราผิดพลาด 5xx"
         value={formatPercent(summary?.server_error_rate ?? 0)}
-        delta={<Delta current={summary?.server_error_rate ?? 0} previous={previous?.server_error_rate} invert />}
+        delta={<Delta current={summary?.server_error_rate ?? 0} previous={previous?.server_error_rate} invert isRatio />}
         spark={points.map((p) => p.errors)}
         tone="hsl(var(--crit))"
         footer={<span className="num">{summary?.status_counts?.["5xx"] ?? 0} × 5xx</span>}
       />
       <KpiCard
-        title="p95 latency"
-        value={formatMs(summary?.latency_ms.p95 ?? 0)}
-        delta={<Delta current={summary?.latency_ms.p95 ?? 0} previous={previous?.latency_ms?.p95} invert />}
+        title="ความหน่วง OCR p95"
+        value={formatMs(summary?.ocr_latency_ms.p95 ?? 0)}
+        delta={<Delta current={summary?.ocr_latency_ms.p95 ?? 0} previous={previous?.ocr_latency_ms?.p95} invert />}
         spark={points.map((p) => p.p95)}
         tone="hsl(var(--warn))"
         footer={
           <span className="num">
-            p50 {formatMs(summary?.latency_ms.p50 ?? 0)} · p99 {formatMs(summary?.latency_ms.p99 ?? 0)}
+            p50 {formatMs(summary?.ocr_latency_ms.p50 ?? 0)} · p99 {formatMs(summary?.ocr_latency_ms.p99 ?? 0)}
           </span>
         }
       />
       <KpiCard
-        title="Reading rejections"
+        title="อ่านค่าไม่สำเร็จ"
         value={formatPercent(summary?.rejection_rate ?? 0)}
-        delta={<Delta current={summary?.rejection_rate ?? 0} previous={previous?.rejection_rate} invert />}
+        delta={<Delta current={summary?.rejection_rate ?? 0} previous={previous?.rejection_rate} invert isRatio />}
         spark={points.map((p) => p.rejections)}
         tone="hsl(var(--warn))"
-        footer={<span className="num">200 with success=false</span>}
+        footer={<span className="num">ปฏิเสธภาพที่ HTTP 200</span>}
       />
       <KpiCard
-        title="Error budget"
+        title="โควตาผิดพลาดคงเหลือ"
         value={budget ? `${budget.error_budget_remaining_pct.toFixed(1)}%` : "—"}
         delta={
           budget ? (
-            <span className={cn("num text-[11px]", budgetTone)}>
-              {budget.error_budget_remaining.toFixed(2)} failures left
+            <span className={cn("num text-2xs", budgetTone)}>
+              เหลือ {budget.error_budget_remaining.toFixed(2)} ครั้ง
             </span>
           ) : undefined
         }

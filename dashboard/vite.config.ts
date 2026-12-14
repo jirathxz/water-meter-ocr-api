@@ -6,8 +6,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Served by FastAPI at /dashboard/, so every asset URL must be absolute under it.
-  base: "/dashboard/",
+  // Served by FastAPI at /, so asset URLs resolve from the root.
+  base: "/",
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

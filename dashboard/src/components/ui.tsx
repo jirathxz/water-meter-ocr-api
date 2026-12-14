@@ -11,39 +11,34 @@ import { cn } from "@/lib/utils";
 export function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("rounded-lg border border-border bg-card text-card-foreground", className)}
+      className={cn("rounded-xl bg-card text-card-foreground transition-colors", className)}
       {...props}
     />
   );
 }
 
 export function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("flex items-center justify-between gap-2 px-3 pt-2.5 pb-1", className)} {...props} />;
+  return <div className={cn("flex items-center justify-between gap-2 px-4 pt-3.5 pb-1.5", className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      className={cn("text-[11px] font-medium uppercase tracking-wide text-muted-foreground", className)}
-      {...props}
-    />
-  );
+  return <div className={cn("label", className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("px-3 pb-2.5", className)} {...props} />;
+  return <div className={cn("px-4 pb-3.5", className)} {...props} />;
 }
 
 /* Button ---------------------------------------------------------------- */
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+  "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
   {
     variants: {
       variant: {
         // Neutral-first: the primary action is ink, not a decorative hue.
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        outline: "border border-border bg-background hover:bg-accent hover:text-accent-foreground",
+        outline: "bg-secondary/70 text-foreground hover:bg-secondary",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         subtle: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
       },
@@ -69,15 +64,15 @@ export function Button({
 /* Badge ----------------------------------------------------------------- */
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded border px-1.5 py-0 text-[11px] font-medium leading-5 whitespace-nowrap",
+  "inline-flex items-center rounded-md px-1.5 py-0 text-2xs font-medium leading-5 whitespace-nowrap",
   {
     variants: {
       tone: {
-        neutral: "border-border bg-secondary text-secondary-foreground",
-        ok: "border-ok/30 bg-ok-soft text-ok",
-        warn: "border-warn/30 bg-warn-soft text-warn",
-        crit: "border-crit/30 bg-crit-soft text-crit",
-        info: "border-info/30 bg-info-soft text-info",
+        neutral: "bg-secondary text-secondary-foreground",
+        ok: "bg-ok-soft text-ok",
+        warn: "bg-warn-soft text-warn",
+        crit: "bg-crit-soft text-crit",
+        info: "bg-info-soft text-info",
       },
     },
     defaultVariants: { tone: "neutral" },
@@ -113,16 +108,16 @@ export function SheetContent({
 }: React.ComponentProps<typeof Dialog.Content> & { title: string; description?: string }) {
   return (
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in" />
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs data-[state=open]:animate-in data-[state=open]:fade-in" />
       <Dialog.Content
         className={cn(
-          "fixed right-0 top-0 z-50 flex h-full w-full flex-col border-l border-border bg-background shadow-none outline-none",
+          "fixed right-0 top-0 z-50 flex h-full w-full flex-col bg-card shadow-2xl outline-none",
           "sm:max-w-[600px] lg:max-w-[60vw]",
           className,
         )}
         {...props}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
+        <div className="flex items-start justify-between gap-3 bg-secondary/30 px-5 py-3.5">
           <div className="min-w-0">
             <Dialog.Title className="truncate text-sm font-semibold">{title}</Dialog.Title>
             {description ? (

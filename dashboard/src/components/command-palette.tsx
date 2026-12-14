@@ -22,25 +22,25 @@ export function CommandPalette({
   onOpenTrace: (traceId: string) => void;
 }) {
   const views: { id: View; label: string; icon: React.ElementType }[] = [
-    { id: "overview", label: "Go to Overview", icon: Gauge },
-    { id: "endpoints", label: "Go to Endpoints", icon: Activity },
-    { id: "traces", label: "Go to Traces", icon: ListTree },
-    { id: "test", label: "Go to Test bench", icon: FlaskConical },
-    { id: "devices", label: "Go to Devices & Keys", icon: HardDrive },
+    { id: "overview", label: "ไปที่ ภาพรวม", icon: Gauge },
+    { id: "endpoints", label: "ไปที่ เส้นทาง API", icon: Activity },
+    { id: "traces", label: "ไปที่ บันทึกคำขอ", icon: ListTree },
+    { id: "test", label: "ไปที่ ทดสอบอ่านค่า", icon: FlaskConical },
+    { id: "devices", label: "ไปที่ อุปกรณ์และคีย์", icon: HardDrive },
   ];
 
   return (
     <Command.Dialog
       open={open}
       onOpenChange={onOpenChange}
-      label="Command palette"
-      className="fixed left-1/2 top-24 z-50 w-[min(560px,92vw)] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground"
+      label="ค้นหาคำสั่ง"
+      className="fixed left-1/2 top-24 z-50 w-[min(560px,92vw)] -translate-x-1/2 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-2xl"
     >
-      <div className="border-b border-border px-3 py-2">
+      <div className="bg-secondary/35 px-3.5 py-2.5">
         <Command.Input
           autoFocus
-          placeholder="Search views, ranges, or paste a trace id…"
-          className="w-full bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+          placeholder="ค้นหาหน้า ช่วงเวลา หรือวาง Trace ID…"
+          className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           onKeyDown={(event) => {
             // A 32-char hex string is treated as a trace id jump.
             const value = (event.target as HTMLInputElement).value.trim();
@@ -54,11 +54,11 @@ export function CommandPalette({
       </div>
 
       <Command.List className="max-h-[320px] overflow-y-auto p-1">
-        <Command.Empty className="px-3 py-6 text-center text-[12px] text-muted-foreground">
-          Nothing matched.
+        <Command.Empty className="px-3 py-6 text-center text-xs text-muted-foreground">
+          ไม่พบรายการที่ตรงกัน
         </Command.Empty>
 
-        <Command.Group heading="Navigate" className="px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-muted-foreground/70">
+        <Command.Group heading="นำทาง" className="px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-muted-foreground/70">
           {views.map(({ id, label, icon: Icon }) => (
             <Item
               key={id}
@@ -73,7 +73,7 @@ export function CommandPalette({
           ))}
         </Command.Group>
 
-        <Command.Group heading="Time range" className="px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-muted-foreground/70">
+        <Command.Group heading="ช่วงเวลา" className="px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-muted-foreground/70">
           {RANGES.map((key) => (
             <Item
               key={key}
@@ -82,13 +82,13 @@ export function CommandPalette({
                 onOpenChange(false);
               }}
             >
-              <span className="num text-[11px] text-muted-foreground">⏱</span>
-              Last {RANGE_LABELS[key]}
+              <span className="num text-2xs text-muted-foreground">⏱</span>
+              ย้อนหลัง {RANGE_LABELS[key]}
             </Item>
           ))}
         </Command.Group>
 
-        <Command.Group heading="Actions" className="px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-muted-foreground/70">
+        <Command.Group heading="การทำงาน" className="px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-muted-foreground/70">
           <Item
             onSelect={() => {
               onRefresh();
@@ -96,7 +96,7 @@ export function CommandPalette({
             }}
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Refresh now
+            รีเฟรชข้อมูลตอนนี้
           </Item>
           <Item
             onSelect={() => {
@@ -106,13 +106,13 @@ export function CommandPalette({
           >
             <Sun className="h-3.5 w-3.5" />
             <Moon className="h-3.5 w-3.5" />
-            Toggle theme
+            สลับธีมมืด / สว่าง
           </Item>
         </Command.Group>
       </Command.List>
 
-      <div className="border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
-        Enter to run · Esc to close · paste a 32-char trace id to open it
+      <div className="bg-secondary/35 px-3.5 py-2 text-2xs text-muted-foreground">
+        Enter เพื่อเลือก · Esc เพื่อปิด · วาง Trace ID (32 ตัวอักษร) เพื่อเปิดดูทันที
       </div>
     </Command.Dialog>
   );
@@ -122,7 +122,7 @@ function Item({ children, onSelect }: { children: React.ReactNode; onSelect: () 
   return (
     <Command.Item
       onSelect={onSelect}
-      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[12px] text-foreground aria-selected:bg-secondary"
+      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-foreground aria-selected:bg-secondary"
     >
       {children}
     </Command.Item>

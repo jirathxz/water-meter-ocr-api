@@ -1,11 +1,12 @@
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, BarChart3, Loader2, ShieldCheck, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Toaster } from "sonner";
+import { toast, Toaster } from "sonner";
 
 import { CommandPalette } from "@/components/command-palette";
 import { EndpointsTable } from "@/components/endpoints-table";
 import { KpiStrip } from "@/components/kpi-strip";
 import { Sidebar, Topbar, type View } from "@/components/layout";
+import { PageHeader } from "@/components/page-header";
 import { RecentIssues } from "@/components/recent-issues";
 import { StatusBreakdownCard } from "@/components/status-breakdown";
 import { TestBench } from "@/components/test-bench";
@@ -44,7 +45,7 @@ function readViewFromHash(): View {
 export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const stored = localStorage.getItem("wm-theme");
-    return stored === "dark" ? "dark" : "light";
+    return stored === "light" ? "light" : "dark";
   });
   const [collapsed, setCollapsed] = useState(false);
   const [view, setView] = useState<View>(readViewFromHash);
@@ -61,6 +62,7 @@ export default function App() {
   const [pathFilter, setPathFilter] = useState<string | undefined>(undefined);
   const [traceOffset, setTraceOffset] = useState(0);
   const [focusTraceId, setFocusTraceId] = useState<string | null>(null);
+  const [validatingModel, setValidatingModel] = useState(false);
 
   const [summary, setSummary] = useState<Summary>();
   const [previous, setPrevious] = useState<Summary>();
@@ -174,18 +176,39 @@ export default function App() {
     setView("traces");
   }, []);
 
+  const handleValidateModel = useCallback(async () => {
+    if (validatingModel) return;
+    setValidatingModel(true);
+    try {
+      const res = await api.validateModel();
+      if (res.valid) {
+        toast.success("โมเดลพร้อมใช้งาน", {
+          description: `${res.dummy_mode ? "โหมดจำลอง" : `SigLIP 2 ${res.stage1.device} + YOLO26`} · ${res.check_ms.toFixed(0)} ms`,
+        });
+      } else {
+        toast.error("ตรวจสอบโมเดลไม่ผ่าน", { description: res.error ?? "กรุณาตรวจสอบน้ำหนักโมเดล" });
+      }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "ไม่สามารถตรวจสอบโมเดลได้");
+    } finally {
+      setValidatingModel(false);
+    }
+  }, [validatingModel]);
+
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="flex min-h-screen bg-background lg:h-screen lg:overflow-hidden">
       <Sidebar
         collapsed={collapsed}
         onToggle={() => setCollapsed((value) => !value)}
         view={view}
         onNavigate={setView}
+        env={summary?.env}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Topbar
           view={view}
+          onNavigate={setView}
           env={summary?.env}
           range={range}
           onRangeChange={(next) => {
@@ -206,30 +229,62 @@ export default function App() {
         />
 
         {error && (
-          <div className="flex items-center justify-between gap-3 border-b border-crit/30 bg-crit-soft px-4 py-1.5 text-[12px] text-crit">
-            <span className="flex items-center gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              Could not refresh: {error}
+          <div className="mx-4 mt-2 flex items-center justify-between gap-3 rounded-lg bg-crit-soft px-3.5 py-2 text-xs text-crit">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">ไม่สามารถรีเฟรชข้อมูลได้: {error}</span>
               {lastSynced && (
-                <span className="num text-crit/70">
-                  · last synced {new Date(lastSynced).toLocaleTimeString("en-GB", { hour12: false })}
+                <span className="num shrink-0 text-crit/70">
+                  · ซิงค์ล่าสุด {new Date(lastSynced).toLocaleTimeString("en-GB", { hour12: false })}
                 </span>
               )}
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex shrink-0 items-center gap-1.5">
               <Button variant="outline" size="sm" onClick={refresh}>
-                Retry
+                ลองใหม่
               </Button>
-              <button onClick={() => setError(null)} aria-label="Dismiss" className="p-0.5 hover:text-crit/80">
+              <button onClick={() => setError(null)} aria-label="ปิด" className="p-0.5 hover:text-crit/80">
                 <X className="h-3.5 w-3.5" />
               </button>
             </span>
           </div>
         )}
 
-        <main className="flex-1 space-y-2 p-3">
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
           {view === "overview" && (
-            <>
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <PageHeader
+                title="ภาพรวมระบบ"
+                description="สรุปปริมาณคำขอ อัตราผิดพลาด และความหน่วงของการอ่านค่ามิเตอร์"
+                actions={
+                  <div className="flex items-center gap-2">
+                    <span className="num hidden text-2xs text-muted-foreground sm:inline">
+                      ช่วงเวลา {range}
+                      {lastSynced
+                        ? ` · ซิงค์ ${new Date(lastSynced).toLocaleTimeString("en-GB", { hour12: false })}`
+                        : ""}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleValidateModel()}
+                      disabled={validatingModel}
+                    >
+                      {validatingModel ? (
+                        <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="mr-1 h-3.5 w-3.5" />
+                      )}
+                      {validatingModel ? "กำลังตรวจ…" : "ตรวจสอบโมเดล"}
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setView("test")}>
+                      <BarChart3 className="mr-1 h-3.5 w-3.5" />
+                      ทดสอบ Benchmark
+                    </Button>
+                  </div>
+                }
+              />
+
               <KpiStrip
                 summary={summary}
                 previous={previous}
@@ -237,8 +292,8 @@ export default function App() {
                 loading={loading}
               />
 
-              <div className="grid grid-cols-1 gap-2 xl:grid-cols-12">
-                <div className="xl:col-span-8">
+              <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
+                <div className="min-w-0 xl:col-span-8">
                   <TrafficChart
                     points={series?.points ?? []}
                     stepSeconds={series?.step_seconds ?? 60}
@@ -246,10 +301,11 @@ export default function App() {
                       setBrush(next);
                       setTraceOffset(0);
                     }}
+                    brushed={brush !== null}
                     loading={loading}
                   />
                 </div>
-                <div className="flex flex-col gap-2 xl:col-span-4">
+                <div className="flex min-w-0 flex-col gap-3 xl:col-span-4">
                   <StatusBreakdownCard breakdown={statusCodes} loading={loading} />
                   <RecentIssues
                     items={traces?.items ?? []}
@@ -262,45 +318,75 @@ export default function App() {
                 </div>
               </div>
 
-              <EndpointsTable rows={endpoints} loading={loading} onInspectPath={inspectPath} />
-            </>
+              <div className="flex min-h-[240px] flex-1 flex-col">
+                <EndpointsTable rows={endpoints} loading={loading} onInspectPath={inspectPath} className="flex-1" />
+              </div>
+            </div>
           )}
 
           {view === "endpoints" && (
-            <EndpointsTable rows={endpoints} loading={loading} onInspectPath={inspectPath} />
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <PageHeader
+                title="ประสิทธิภาพรายเส้นทาง"
+                description="สรุปปริมาณคำขอ อัตราผิดพลาด และค่าความหน่วงแยกตาม route"
+              />
+              <EndpointsTable rows={endpoints} loading={loading} onInspectPath={inspectPath} className="flex-1" />
+            </div>
           )}
 
           {view === "traces" && (
-            <TracesView
-              traces={traces}
-              loading={loading}
-              statusFilter={statusFilter}
-              onStatusFilter={(value) => {
-                setStatusFilter(value);
-                setTraceOffset(0);
-              }}
-              pathFilter={pathFilter}
-              onClearPathFilter={() => {
-                setPathFilter(undefined);
-                setTraceOffset(0);
-              }}
-              onPage={setTraceOffset}
-              focusTraceId={focusTraceId}
-            />
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <PageHeader
+                title="บันทึกคำขอ"
+                description="รายละเอียดคำขอรายครั้ง เวลาการทำงานแต่ละขั้นตอน และรหัสข้อผิดพลาด"
+              />
+              <TracesView
+                traces={traces}
+                loading={loading}
+                statusFilter={statusFilter}
+                onStatusFilter={(value) => {
+                  setStatusFilter(value);
+                  setTraceOffset(0);
+                }}
+                pathFilter={pathFilter}
+                onClearPathFilter={() => {
+                  setPathFilter(undefined);
+                  setTraceOffset(0);
+                }}
+                onPage={setTraceOffset}
+                focusTraceId={focusTraceId}
+              />
+            </div>
           )}
 
-          {view === "test" && <TestBench requireApiKey={summary?.auth?.require_api_key} />}
+          {view === "test" && (
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <PageHeader
+                title="ทดสอบอ่านค่ามิเตอร์"
+                description="อัปโหลดภาพหรือระบุ URL ภาพมิเตอร์น้ำเพื่อทดสอบการอ่านค่าและตรวจสอบโมเดล"
+              />
+              <TestBench />
+            </div>
+          )}
 
-          {view === "devices" && <DevicesView range={range} />}
+          {view === "devices" && (
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <PageHeader
+                title="อุปกรณ์และ API Keys"
+                description="ลงทะเบียนอุปกรณ์ Edge ออกคีย์ และติดตามสถานะการใช้งาน"
+              />
+              <DevicesView range={range} />
+            </div>
+          )}
 
           {brush && (
-            <div className="flex items-center justify-between rounded-md border border-info/30 bg-info-soft px-3 py-1.5 text-[11px] text-info">
+            <div className="flex items-center justify-between rounded-lg bg-info-soft px-3.5 py-2 text-2xs text-info">
               <span className="num">
-                Filtered to {new Date(brush.sinceMs).toLocaleTimeString("en-GB", { hour12: false })} –{" "}
-                {new Date(brush.untilMs).toLocaleTimeString("en-GB", { hour12: false })} from the chart brush
+                กรองข้อมูลช่วง {new Date(brush.sinceMs).toLocaleTimeString("en-GB", { hour12: false })} –{" "}
+                {new Date(brush.untilMs).toLocaleTimeString("en-GB", { hour12: false })} จากแถบเวลาบนกราฟ
               </span>
-              <button onClick={() => setBrush(null)} className="underline underline-offset-2">
-                Clear filter
+              <button onClick={() => setBrush(null)} className="cursor-pointer underline underline-offset-2">
+                ล้างตัวกรอง
               </button>
             </div>
           )}

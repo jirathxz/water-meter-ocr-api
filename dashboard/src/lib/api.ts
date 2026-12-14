@@ -138,6 +138,75 @@ export type OcrResult = {
 
 type Query = Record<string, string | number | undefined>;
 
+export type ModelValidation = {
+  valid: boolean;
+  dummy_mode: boolean;
+  check_ms: number;
+  error: string | null;
+  stage1: {
+    loaded: boolean;
+    dummy: boolean;
+    model_id: string;
+    device: string;
+  };
+  stage2: {
+    loaded: boolean;
+    dummy: boolean;
+    model_path: string;
+  };
+  rotation_enabled: boolean;
+};
+
+export type BenchmarkRequest = {
+  dataset_dir: string;
+  sample_size: number;
+  mode: "pipeline" | "stage2";
+  tolerance_m3: number;
+};
+
+export type BenchmarkItem = {
+  photo_name: string;
+  ground_truth: number;
+  predicted: number | null;
+  pred_reading: string;
+  abs_error: number | null;
+  exact: boolean;
+  close: boolean;
+  latency_ms: number;
+  num_digits: number;
+  error: string | null;
+};
+
+export type BenchmarkResult = {
+  dataset_dir: string;
+  mode: "pipeline" | "stage2";
+  tolerance_m3: number;
+  total_available: number;
+  total_tested: number;
+  exact_matches: number;
+  close_matches: number;
+  mrr_exact_pct: number;
+  mrr_close_pct: number;
+  crr_pct: number;
+  avg_latency_ms: number;
+  p95_latency_ms: number;
+  total_seconds: number;
+  items: BenchmarkItem[];
+};
+
+export type HttpTrace<T = unknown> = {
+  method: string;
+  url: string;
+  status: number;
+  statusText: string;
+  ok: boolean;
+  durationMs: number;
+  requestHeaders: Record<string, string>;
+  requestBody: unknown;
+  responseHeaders: Record<string, string>;
+  responseBody: T | Record<string, unknown> | string | null;
+};
+
 export type Window = { sinceMs?: number; untilMs?: number };
 
 function windowQuery(w?: Window): Query {
@@ -172,6 +241,39 @@ async function jsonFetch<T>(path: string, init: RequestInit): Promise<T> {
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return payload as T;
+}
+
+async function fetchDetailed<T>(
+  path: string,
+  init: RequestInit,
+  requestSummary: { headers?: Record<string, string>; body?: unknown } = {},
+): Promise<HttpTrace<T>> {
+  const started = performance.now();
+  const response = await fetch(path, init);
+  const durationMs = Math.round((performance.now() - started) * 100) / 100;
+  const text = await response.text();
+  let parsed: unknown = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = text;
+  }
+  const responseHeaders: Record<string, string> = {};
+  response.headers.forEach((value, key) => {
+    responseHeaders[key] = value;
+  });
+  return {
+    method: (init.method ?? "GET").toUpperCase(),
+    url: path,
+    status: response.status,
+    statusText: response.statusText || (response.ok ? "OK" : "Error"),
+    ok: response.ok,
+    durationMs,
+    requestHeaders: requestSummary.headers ?? {},
+    requestBody: requestSummary.body ?? null,
+    responseHeaders,
+    responseBody: parsed as T,
+  };
 }
 
 export const api = {
@@ -233,4 +335,74 @@ export const api = {
       headers,
     });
   },
+
+  ocrUrl: (url: string, apiKey?: string) => {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (apiKey) headers["X-API-Key"] = apiKey;
+    return jsonFetch<OcrResult>("/api/v1/ocr/water-meter/url", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+      headers,
+    });
+  },
+
+  validateModel: () =>
+    jsonFetch<ModelValidation>("/api/v1/model/validate", {
+      method: "POST",
+    }),
+
+  ocrUploadDetailed: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return fetchDetailed<OcrResult>(
+      "/api/v1/ocr/water-meter",
+      { method: "POST", body: form },
+      {
+        headers: { "Content-Type": "multipart/form-data" },
+        body: { file: { name: file.name, size_bytes: file.size, type: file.type || "application/octet-stream" } },
+      },
+    );
+  },
+
+  ocrUrlDetailed: (url: string) =>
+    fetchDetailed<OcrResult>(
+      "/api/v1/ocr/water-meter/url",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url }),
+      },
+      {
+        headers: { "Content-Type": "application/json" },
+        body: { url },
+      },
+    ),
+
+  validateModelDetailed: () =>
+    fetchDetailed<ModelValidation>(
+      "/api/v1/model/validate",
+      { method: "POST" },
+      { headers: { Accept: "application/json" }, body: null },
+    ),
+
+  validateBenchmark: (payload: BenchmarkRequest) =>
+    jsonFetch<BenchmarkResult>("/api/v1/benchmark/validate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  validateBenchmarkDetailed: (payload: BenchmarkRequest) =>
+    fetchDetailed<BenchmarkResult>(
+      "/api/v1/benchmark/validate",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      {
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+      },
+    ),
 };
