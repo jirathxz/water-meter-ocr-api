@@ -341,13 +341,19 @@ a URL hash per view so a refresh or a shared link lands on the same screen.
 This API answers **HTTP 200 with `success: false`** when it declines to read an image. That is a quality
 outcome, not an outage, so the dashboard reports two separate figures:
 
-| Metric | Counts |
-|---|---|
-| Server error rate | 5xx only |
-| Reading rejections | 200-with-failure on OCR paths only |
+| Metric | Scope | Counts |
+|---|---|---|
+| Server error rate | All recorded routes | `5xx` responses |
+| Reading rejections | `/api/v1/ocr*` only | HTTP `200` with `success: false` |
+| OCR latency (p50/p95/p99) | `/api/v1/ocr*` only | Successful OCR requests (chart and KPI strip) |
 
-`/health` and the dashboard's own polling are excluded from both and from the availability SLO, so trivial
-200s cannot dilute the numbers. Browser noise such as a `/favicon.ico` miss is not recorded either.
+Only `/api/v1/ocr*` paths are in the SLO scope (`is_slo_path` allowlist), so `/health`, `/api/v1/devices`,
+and dashboard polling cannot dilute OCR latency or inflate reading rejections. Route paths with identifier
+segments (such as `/api/v1/devices/{id}/rotate`) are normalized to a `path_template` in SQLite so the
+Endpoint Performance table stays bounded regardless of device count. KPI deltas against the previous window
+avoid dividing by tiny or zero baselines: ratios report percentage-point moves (`pp`) off zero, counts below
+`10` report absolute changes, and percentages are capped at `±999%`. Browser noise such as `/favicon.ico`
+is not recorded.
 
 ### Edge devices and API keys
 
