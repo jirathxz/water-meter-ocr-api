@@ -2,6 +2,7 @@ import { CheckCircle2, ImageUp, Link2, Loader2, Play, ShieldCheck } from "lucide
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ApiCodeButton } from "@/components/api-code-modal";
 import { BenchmarkPanel } from "@/components/benchmark-panel";
 import { CopyButton } from "@/components/copy-button";
 import { HttpDetails, HttpTraceBar } from "@/components/http-details";
@@ -126,14 +127,20 @@ export function TestBench() {
           <Card className="flex h-full min-w-0 flex-col">
             <CardHeader className="flex-wrap">
               <CardTitle>ส่งภาพเพื่ออ่านค่า</CardTitle>
-              <Button variant="outline" size="sm" onClick={() => void validate()} disabled={validating}>
-                {validating ? (
-                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ShieldCheck className="mr-1 h-3.5 w-3.5" />
-                )}
-                {validating ? "กำลังตรวจ…" : "ตรวจสอบโมเดล"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ApiCodeButton
+                  defaultPreset={mode === "url" ? "ocr-url" : "ocr-file"}
+                  imageUrl={trimmedUrl}
+                />
+                <Button variant="outline" size="sm" onClick={() => void validate()} disabled={validating} className="shrink-0 whitespace-nowrap">
+                  {validating ? (
+                    <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="mr-1 h-3.5 w-3.5" />
+                  )}
+                  {validating ? "กำลังตรวจ…" : "ตรวจสอบโมเดล"}
+                </Button>
+              </div>
             </CardHeader>
 
             <CardContent className="flex min-w-0 flex-1 flex-col gap-3">

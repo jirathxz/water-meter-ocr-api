@@ -2,6 +2,7 @@ import { BarChart3, CheckCircle2, Loader2, Play, XCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ApiCodeButton } from "@/components/api-code-modal";
 import { HttpDetails, HttpTraceBar } from "@/components/http-details";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { api, type BenchmarkResult, type HttpTrace } from "@/lib/api";
@@ -66,7 +67,17 @@ export function BenchmarkPanel() {
             </span>
           )}
         </div>
-        <div className="flex items-center rounded-lg bg-secondary/70 p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <ApiCodeButton
+            defaultPreset="benchmark"
+            benchmark={{
+              dataset_dir: datasetDir.trim() || "dataset",
+              sample_size: sampleSize,
+              mode,
+              tolerance_m3: tolerance,
+            }}
+          />
+          <div className="flex items-center rounded-lg bg-secondary/70 p-0.5">
           <button
             type="button"
             onClick={() => setResultTab("summary")}
@@ -91,6 +102,7 @@ export function BenchmarkPanel() {
           >
             HTTP &amp; JSON
           </button>
+          </div>
         </div>
       </CardHeader>
 
