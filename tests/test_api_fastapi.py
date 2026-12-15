@@ -162,3 +162,37 @@ def test_fastapi_validate_benchmark_rejects_outside_workspace():
         json={"dataset_dir": "../../etc"},
     )
     assert response.status_code == 400
+
+
+def test_fastapi_validate_benchmark_stream_emits_checkpoints(tmp_path, monkeypatch):
+    import json
+
+    ds = tmp_path / "dataset"
+    imgs = ds / "images"
+    imgs.mkdir(parents=True)
+    arr = np.zeros((160, 160, 3), dtype=np.uint8)
+    arr[40:100, 30:130] = 200
+    Image.fromarray(arr).save(imgs / "m1.jpg", format="JPEG")
+    Image.fromarray(arr).save(imgs / "m2.jpg", format="JPEG")
+    (ds / "data.csv").write_text(
+        "photo_name,value\nm1.jpg,12.345\nm2.jpg,67.890\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.chdir(tmp_path)
+    client = TestClient(create_app(use_dummy=True))
+    with client.stream(
+        "POST",
+        "/api/v1/benchmark/validate/stream",
+        json={"dataset_dir": "dataset", "sample_size": 5, "mode": "pipeline", "tolerance_m3": 0.05},
+    ) as response:
+        assert response.status_code == 200
+        events = [json.loads(line) for line in response.iter_lines() if line]
+
+    types = [ev["type"] for ev in events]
+    assert "checkpoint" in types
+    assert types.count("progress") == 2
+    assert types[-1] == "done"
+    assert events[-1]["percent"] == 100
+    assert events[-1]["result"]["total_tested"] == 2
+    assert len(events[-1]["result"]["items"]) == 2

@@ -1,17 +1,46 @@
 import { CheckCircle2, ImageUp, Link2, Loader2, Play, ShieldCheck } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ApiCodeButton } from "@/components/api-code-modal";
 import { BenchmarkPanel } from "@/components/benchmark-panel";
 import { CopyButton } from "@/components/copy-button";
 import { HttpDetails, HttpTraceBar } from "@/components/http-details";
+import { ProgressCheckpoints, type CheckpointStep } from "@/components/progress-checkpoints";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { api, type HttpTrace, type ModelValidation, type OcrResult } from "@/lib/api";
 import { cn, formatMs, formatPercent } from "@/lib/utils";
 
 type InputMode = "file" | "url";
 type ResultTab = "summary" | "http";
+
+const OCR_STEPS: Omit<CheckpointStep, "status">[] = [
+  { id: "upload", label: "ส่งข้อมูลภาพเข้าสู่ระบบ" },
+  { id: "stage1", label: "คัดกรองคุณภาพและตรวจมิเตอร์ · SigLIP 2" },
+  { id: "stage2", label: "ตรวจจับตัวเลขและแยกสีหลัก · YOLO26" },
+  { id: "assemble", label: "ประกอบค่าและสรุปผล" },
+];
+
+const VALIDATE_STEPS: Omit<CheckpointStep, "status">[] = [
+  { id: "connect", label: "เชื่อมต่อบริการตรวจสอบโมเดล" },
+  { id: "stage1", label: "ตรวจสอบน้ำหนักและอุปกรณ์ · SigLIP 2" },
+  { id: "stage2", label: "ตรวจสอบน้ำหนักและคลาส · YOLO26" },
+];
+
+function buildSteps(
+  template: Omit<CheckpointStep, "status">[],
+  activeIdx: number,
+  errorDetail?: string,
+): CheckpointStep[] {
+  return template.map((s, idx) => {
+    if (errorDetail && idx === activeIdx) {
+      return { ...s, status: "error", detail: errorDetail };
+    }
+    if (idx < activeIdx) return { ...s, status: "done" };
+    if (idx === activeIdx) return { ...s, status: "active" };
+    return { ...s, status: "pending" };
+  });
+}
 
 export function TestBench() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -27,6 +56,20 @@ export function TestBench() {
   const [result, setResult] = useState<OcrResult | null>(null);
   const [httpTrace, setHttpTrace] = useState<HttpTrace | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [progressTitle, setProgressTitle] = useState("");
+  const [progressPercent, setProgressPercent] = useState(0);
+  const [progressText, setProgressText] = useState("");
+  const [progressSteps, setProgressSteps] = useState<CheckpointStep[]>([]);
+  const stageTimersRef = useRef<number[]>([]);
+
+  function clearStageTimers() {
+    for (const id of stageTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    stageTimersRef.current = [];
+  }
+
+  useEffect(() => () => clearStageTimers(), []);
 
   function pick(next: File | null) {
     setFile(next);
@@ -43,26 +86,62 @@ export function TestBench() {
   }
 
   async function validate() {
-    if (validating) return;
+    if (validating || running) return;
+    clearStageTimers();
     setValidating(true);
+    setError(null);
+    setProgressTitle("ความคืบหน้าการตรวจสอบโมเดล");
+    setProgressPercent(20);
+    setProgressText(VALIDATE_STEPS[0].label);
+    setProgressSteps(buildSteps(VALIDATE_STEPS, 0));
+
+    stageTimersRef.current.push(
+      window.setTimeout(() => {
+        setProgressPercent(50);
+        setProgressText(VALIDATE_STEPS[1].label);
+        setProgressSteps(buildSteps(VALIDATE_STEPS, 1));
+      }, 250),
+      window.setTimeout(() => {
+        setProgressPercent(80);
+        setProgressText(VALIDATE_STEPS[2].label);
+        setProgressSteps(buildSteps(VALIDATE_STEPS, 2));
+      }, 750),
+    );
+
     try {
       const trace = await api.validateModelDetailed();
+      clearStageTimers();
       setHttpTrace(trace);
       if (trace.ok && trace.responseBody && typeof trace.responseBody === "object") {
         const res = trace.responseBody as ModelValidation;
         setValidation(res);
         if (res.valid) {
+          setProgressPercent(100);
+          setProgressText(`โมเดลพร้อมใช้งาน · ${formatMs(res.check_ms)}`);
+          setProgressSteps(buildSteps(VALIDATE_STEPS, VALIDATE_STEPS.length));
           toast.success("โมเดลพร้อมใช้งาน", {
             description: `${res.dummy_mode ? "โหมดจำลอง" : `SigLIP 2 ${res.stage1.device} + YOLO26`} · ${formatMs(res.check_ms)}`,
           });
         } else {
+          setProgressPercent(100);
+          setProgressText(res.error ?? "ตรวจสอบโมเดลไม่ผ่าน");
+          setProgressSteps(buildSteps(VALIDATE_STEPS, 2, res.error ?? "ไม่ผ่านการตรวจสอบ"));
           toast.error("ตรวจสอบโมเดลไม่ผ่าน", { description: res.error ?? "กรุณาตรวจสอบน้ำหนักโมเดล" });
         }
       } else {
-        toast.error("ตรวจสอบโมเดลไม่สำเร็จ", { description: `HTTP ${trace.status}` });
+        const msg = `HTTP ${trace.status}`;
+        setProgressPercent(100);
+        setProgressText(msg);
+        setProgressSteps(buildSteps(VALIDATE_STEPS, 1, msg));
+        toast.error("ตรวจสอบโมเดลไม่สำเร็จ", { description: msg });
       }
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "ไม่สามารถตรวจสอบโมเดลได้");
+      clearStageTimers();
+      const msg = cause instanceof Error ? cause.message : "ไม่สามารถตรวจสอบโมเดลได้";
+      setProgressPercent(100);
+      setProgressText(msg);
+      setProgressSteps(buildSteps(VALIDATE_STEPS, 0, msg));
+      toast.error(msg);
     } finally {
       setValidating(false);
     }
@@ -72,25 +151,71 @@ export function TestBench() {
   const canRun = mode === "file" ? Boolean(file) : /^https?:\/\/.+/i.test(trimmedUrl);
 
   async function run() {
-    if (!canRun || running) return;
+    if (!canRun || running || validating) return;
+    clearStageTimers();
     setRunning(true);
     setError(null);
     setResult(null);
+    setProgressTitle("ความคืบหน้าการอ่านค่ามิเตอร์");
+    setProgressPercent(15);
+    setProgressText(
+      mode === "file" && file ? `${OCR_STEPS[0].label} · ${file.name}` : `${OCR_STEPS[0].label} · URL`,
+    );
+    setProgressSteps(buildSteps(OCR_STEPS, 0));
+
+    stageTimersRef.current.push(
+      window.setTimeout(() => {
+        setProgressPercent(40);
+        setProgressText(OCR_STEPS[1].label);
+        setProgressSteps(buildSteps(OCR_STEPS, 1));
+      }, 280),
+      window.setTimeout(() => {
+        setProgressPercent(70);
+        setProgressText(OCR_STEPS[2].label);
+        setProgressSteps(buildSteps(OCR_STEPS, 2));
+      }, 900),
+      window.setTimeout(() => {
+        setProgressPercent(90);
+        setProgressText(OCR_STEPS[3].label);
+        setProgressSteps(buildSteps(OCR_STEPS, 3));
+      }, 1700),
+    );
+
     try {
       const trace =
         mode === "file" && file
           ? await api.ocrUploadDetailed(file)
           : await api.ocrUrlDetailed(trimmedUrl);
+      clearStageTimers();
       setHttpTrace(trace);
       if (trace.ok && trace.responseBody && typeof trace.responseBody === "object") {
-        setResult(trace.responseBody as OcrResult);
+        const res = trace.responseBody as OcrResult;
+        setResult(res);
+        if (res.success && res.data) {
+          setProgressPercent(100);
+          setProgressText(`อ่านค่าได้ ${res.data.raw_reading} m³ · ${formatMs(res.data.latency_ms)}`);
+          setProgressSteps(buildSteps(OCR_STEPS, OCR_STEPS.length));
+        } else {
+          setProgressPercent(100);
+          setProgressText(res.error_code ?? res.error ?? "ปฏิเสธภาพ");
+          setProgressSteps(buildSteps(OCR_STEPS, 1, res.error_code ?? "ปฏิเสธภาพ"));
+        }
       } else {
         const body = trace.responseBody as Record<string, unknown> | null;
         const detail = body?.detail ?? body?.error ?? `HTTP ${trace.status}`;
-        setError(typeof detail === "string" ? detail : JSON.stringify(detail));
+        const msg = typeof detail === "string" ? detail : JSON.stringify(detail);
+        setError(msg);
+        setProgressPercent(100);
+        setProgressText(msg);
+        setProgressSteps(buildSteps(OCR_STEPS, 0, msg));
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      clearStageTimers();
+      const msg = cause instanceof Error ? cause.message : String(cause);
+      setError(msg);
+      setProgressPercent(100);
+      setProgressText(msg);
+      setProgressSteps(buildSteps(OCR_STEPS, 0, msg));
     } finally {
       setRunning(false);
     }
@@ -320,6 +445,15 @@ export function TestBench() {
             <CardContent className="flex min-w-0 flex-1 flex-col gap-3 overflow-auto">
               {httpTrace && <HttpTraceBar trace={httpTrace} />}
 
+              {progressSteps.length > 0 && (
+                <ProgressCheckpoints
+                  title={progressTitle}
+                  percent={progressPercent}
+                  currentText={progressText}
+                  steps={progressSteps}
+                />
+              )}
+
               {resultTab === "http" ? (
                 httpTrace ? (
                   <HttpDetails trace={httpTrace} />
@@ -339,7 +473,7 @@ export function TestBench() {
                 </div>
               )}
 
-              {!error && !result && (
+              {!error && !result && !running && !validating && progressSteps.length === 0 && (
                 <div className="flex h-full min-h-[220px] flex-1 flex-col items-center justify-center text-center">
                   <div className="text-xs font-medium">ยังไม่มีผลลัพธ์</div>
                   <div className="mt-0.5 text-2xs text-muted-foreground">

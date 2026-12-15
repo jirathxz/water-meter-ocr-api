@@ -4,11 +4,19 @@ import { toast } from "sonner";
 
 import { ApiCodeButton } from "@/components/api-code-modal";
 import { HttpDetails, HttpTraceBar } from "@/components/http-details";
+import { ProgressCheckpoints, type CheckpointStep } from "@/components/progress-checkpoints";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
-import { api, type BenchmarkResult, type HttpTrace } from "@/lib/api";
+import { api, type BenchmarkResult, type BenchmarkStreamEvent, type HttpTrace } from "@/lib/api";
 import { cn, formatMs } from "@/lib/utils";
 
 type ResultTab = "summary" | "http";
+
+const INITIAL_BENCH_STEPS: CheckpointStep[] = [
+  { id: "dataset", label: "ตรวจสอบชุดข้อมูลและอ่านรายการภาพ", status: "pending" },
+  { id: "models", label: "เตรียมโมเดลประมวลผล", status: "pending" },
+  { id: "infer", label: "อ่านค่าและเปรียบเทียบทีละภาพ", status: "pending" },
+  { id: "summary", label: "สรุปผลความแม่นยำและความหน่วง", status: "pending" },
+];
 
 export function BenchmarkPanel() {
   const [datasetDir, setDatasetDir] = useState("dataset");
@@ -20,35 +28,137 @@ export function BenchmarkPanel() {
   const [result, setResult] = useState<BenchmarkResult | null>(null);
   const [httpTrace, setHttpTrace] = useState<HttpTrace | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [progressVisible, setProgressVisible] = useState(false);
+  const [progressPercent, setProgressPercent] = useState(0);
+  const [progressText, setProgressText] = useState("");
+  const [steps, setSteps] = useState<CheckpointStep[]>(INITIAL_BENCH_STEPS);
 
   async function runBenchmark() {
     if (running) return;
+    const targetDir = datasetDir.trim() || "dataset";
     setRunning(true);
     setError(null);
+    setHttpTrace(null);
+    setProgressVisible(true);
+    setProgressPercent(2);
+    setProgressText("กำลังเชื่อมต่อ API สำหรับทดสอบชุดข้อมูล");
+    setSteps(
+      INITIAL_BENCH_STEPS.map((s, idx) => ({
+        ...s,
+        detail: undefined,
+        status: idx === 0 ? "active" : "pending",
+      })),
+    );
+    setResult({
+      dataset_dir: targetDir,
+      mode,
+      tolerance_m3: tolerance,
+      total_available: 0,
+      total_tested: 0,
+      exact_matches: 0,
+      close_matches: 0,
+      mrr_exact_pct: 0,
+      mrr_close_pct: 0,
+      crr_pct: 0,
+      avg_latency_ms: 0,
+      p95_latency_ms: 0,
+      total_seconds: 0,
+      items: [],
+    });
+
+    const handleStreamEvent = (ev: BenchmarkStreamEvent) => {
+      if (ev.type === "checkpoint") {
+        setProgressPercent(ev.percent);
+        setProgressText(ev.detail ? `${ev.label} · ${ev.detail}` : ev.label);
+        if (typeof ev.total_available === "number") {
+          setResult((prev) => (prev ? { ...prev, total_available: ev.total_available ?? prev.total_available } : prev));
+        }
+        setSteps((prev) =>
+          prev.map((step) => {
+            if (ev.step === "dataset") {
+              if (step.id === "dataset") return { ...step, status: "active", detail: ev.detail };
+              return { ...step, status: "pending" };
+            }
+            if (ev.step === "models") {
+              if (step.id === "dataset") return { ...step, status: "done" };
+              if (step.id === "models") return { ...step, status: "active", detail: ev.detail };
+              return { ...step, status: "pending" };
+            }
+            if (ev.step === "infer") {
+              if (step.id === "dataset" || step.id === "models") return { ...step, status: "done" };
+              if (step.id === "infer") {
+                const countDetail = ev.index && ev.total ? `${ev.index}/${ev.total} · ${ev.detail ?? ""}` : ev.detail;
+                return { ...step, status: "active", detail: countDetail };
+              }
+              return { ...step, status: "pending" };
+            }
+            return step;
+          }),
+        );
+      } else if (ev.type === "progress") {
+        setProgressPercent(ev.percent);
+        setProgressText(`สำเร็จ ${ev.index}/${ev.total} ภาพ · ${ev.item.photo_name}`);
+        setSteps((prev) =>
+          prev.map((step) =>
+            step.id === "infer"
+              ? { ...step, status: "active", detail: `${ev.index}/${ev.total} ภาพ` }
+              : step,
+          ),
+        );
+        setResult((prev) => ({
+          dataset_dir: prev?.dataset_dir ?? targetDir,
+          mode,
+          tolerance_m3: tolerance,
+          total_available: prev?.total_available ?? ev.total,
+          ...ev.stats,
+          items: [...(prev?.items ?? []), ev.item],
+        }));
+      } else if (ev.type === "done") {
+        setProgressPercent(100);
+        setProgressText(ev.detail ? `${ev.label} · ${ev.detail}` : ev.label);
+        setSteps((prev) =>
+          prev.map((step) => {
+            if (step.id === "summary") return { ...step, status: "done", detail: ev.detail };
+            return { ...step, status: "done" };
+          }),
+        );
+        setResult(ev.result);
+      }
+    };
+
     try {
-      const trace = await api.validateBenchmarkDetailed({
-        dataset_dir: datasetDir.trim() || "dataset",
-        sample_size: sampleSize,
-        mode,
-        tolerance_m3: tolerance,
-      });
+      const trace = await api.validateBenchmarkStream(
+        {
+          dataset_dir: targetDir,
+          sample_size: sampleSize,
+          mode,
+          tolerance_m3: tolerance,
+        },
+        handleStreamEvent,
+      );
       setHttpTrace(trace);
       if (trace.ok && trace.responseBody && typeof trace.responseBody === "object") {
         const res = trace.responseBody as BenchmarkResult;
         setResult(res);
         toast.success("ทดสอบ Benchmark เสร็จสิ้น", {
-          description: `ทดสอบ ${res.total_tested} ภาพ · Exact ${res.mrr_exact_pct}% · Close ${res.mrr_close_pct}%`,
+          description: `ทดสอบ ${res.total_tested} ภาพ · ตรงเป๊ะ ${res.mrr_exact_pct}% · ใกล้เคียง ${res.mrr_close_pct}%`,
         });
       } else {
         const body = trace.responseBody as Record<string, unknown> | null;
         const detail = body?.detail ?? body?.error ?? `HTTP ${trace.status}`;
         const msg = typeof detail === "string" ? detail : JSON.stringify(detail);
         setError(msg);
+        setSteps((prev) =>
+          prev.map((s) => (s.status === "active" ? { ...s, status: "error", detail: msg } : s)),
+        );
         toast.error("รัน Benchmark ไม่สำเร็จ", { description: msg });
       }
     } catch (cause) {
       const msg = cause instanceof Error ? cause.message : "ไม่สามารถรัน Benchmark ได้";
       setError(msg);
+      setSteps((prev) =>
+        prev.map((s) => (s.status === "active" ? { ...s, status: "error", detail: msg } : s)),
+      );
       toast.error("รัน Benchmark ไม่สำเร็จ", { description: msg });
     } finally {
       setRunning(false);
@@ -167,12 +277,21 @@ export function BenchmarkPanel() {
 
         {httpTrace && <HttpTraceBar trace={httpTrace} />}
 
+        {progressVisible && (
+          <ProgressCheckpoints
+            title={running ? "ความคืบหน้าการทดสอบชุดข้อมูล" : "สถานะการทดสอบล่าสุด"}
+            percent={progressPercent}
+            currentText={progressText}
+            steps={steps}
+          />
+        )}
+
         {resultTab === "http" ? (
           httpTrace ? (
             <HttpDetails trace={httpTrace} />
           ) : (
             <div className="py-6 text-center text-2xs text-muted-foreground">
-              กด "Validate Benchmark" เพื่อดู Request/Response HTTP และ JSON ทั้งหมด
+              กด "เริ่มทดสอบ Benchmark" เพื่อดู Request/Response HTTP และ JSON ทั้งหมด
             </div>
           )
         ) : (

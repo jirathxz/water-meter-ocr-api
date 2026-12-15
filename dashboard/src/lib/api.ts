@@ -276,6 +276,46 @@ async function fetchDetailed<T>(
   };
 }
 
+export type BenchmarkStreamStats = {
+  total_tested: number;
+  exact_matches: number;
+  close_matches: number;
+  mrr_exact_pct: number;
+  mrr_close_pct: number;
+  crr_pct: number;
+  avg_latency_ms: number;
+  p95_latency_ms: number;
+  total_seconds: number;
+};
+
+export type BenchmarkStreamEvent =
+  | {
+      type: "checkpoint";
+      step: "dataset" | "models" | "infer" | "summary";
+      label: string;
+      detail?: string;
+      percent: number;
+      index?: number;
+      total?: number;
+      total_available?: number;
+    }
+  | {
+      type: "progress";
+      index: number;
+      total: number;
+      percent: number;
+      item: BenchmarkItem;
+      stats: BenchmarkStreamStats;
+    }
+  | {
+      type: "done";
+      step?: string;
+      label: string;
+      detail?: string;
+      percent: number;
+      result: BenchmarkResult;
+    };
+
 export const api = {
   summary: (range: RangeKey, w?: Window) =>
     getJson<Summary>("/api/v1/telemetry/summary", { range, ...windowQuery(w) }),
@@ -405,4 +445,92 @@ export const api = {
         body: payload,
       },
     ),
+
+  validateBenchmarkStream: async (
+    payload: BenchmarkRequest,
+    onEvent: (event: BenchmarkStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<HttpTrace<BenchmarkResult>> => {
+    const path = "/api/v1/benchmark/validate/stream";
+    const started = performance.now();
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
+    const responseHeaders: Record<string, string> = {};
+    response.headers.forEach((value, key) => {
+      responseHeaders[key] = value;
+    });
+
+    if (!response.ok || !response.body) {
+      const text = await response.text();
+      let parsed: unknown = null;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        parsed = text;
+      }
+      const durationMs = Math.round((performance.now() - started) * 100) / 100;
+      return {
+        method: "POST",
+        url: path,
+        status: response.status,
+        statusText: response.statusText || "Error",
+        ok: false,
+        durationMs,
+        requestHeaders: { "Content-Type": "application/json" },
+        requestBody: payload,
+        responseHeaders,
+        responseBody: parsed as BenchmarkResult,
+      };
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalResult: BenchmarkResult | null = null;
+
+    const handleLine = (rawLine: string) => {
+      const trimmed = rawLine.trim();
+      if (!trimmed) return;
+      const ev = JSON.parse(trimmed) as BenchmarkStreamEvent;
+      if (ev.type === "done") {
+        finalResult = ev.result;
+      }
+      onEvent(ev);
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nlIdx = buffer.indexOf("\n");
+      while (nlIdx !== -1) {
+        const line = buffer.slice(0, nlIdx);
+        buffer = buffer.slice(nlIdx + 1);
+        handleLine(line);
+        nlIdx = buffer.indexOf("\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      handleLine(buffer);
+    }
+
+    const durationMs = Math.round((performance.now() - started) * 100) / 100;
+    return {
+      method: "POST",
+      url: path,
+      status: response.status,
+      statusText: response.statusText || "OK",
+      ok: finalResult !== null,
+      durationMs,
+      requestHeaders: { "Content-Type": "application/json" },
+      requestBody: payload,
+      responseHeaders,
+      responseBody: finalResult as unknown as BenchmarkResult,
+    };
+  },
 };
