@@ -1,8 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "cd dashboard && pnpm install",
-  "buildCommand": "cd dashboard && pnpm build",
-  "outputDirectory": "src/water_meter_ocr/static/dashboard",
+  "framework": "vite",
+  "installCommand": "pnpm install --config.onlyBuiltDependencies=esbuild",
+  "buildCommand": "pnpm exec vite build --outDir dist",
+  "outputDirectory": "dist",
   "rewrites": [
     {
       "source": "/api/:path*",
